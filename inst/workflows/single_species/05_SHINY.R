@@ -25,7 +25,8 @@ local({
   args <- commandArgs(TRUE)
   positional <- args[!startsWith(args, "--")]
   directory <- Sys.getenv("CAST_CASE_DIR", if (length(positional)) positional[1L] else
-    if (is.null(cfg)) root else file.path(cfg$output_root, Sys.getenv("CAST_RUN_ID", castSDM:::.cast_workflow_run_id()), taxon))
+    if (is.null(cfg)) root else file.path(cfg$output_root,
+      Sys.getenv("CAST_RUN_ID", castSDM:::.cast_workflow_run_id(!is.null(cfg$layer_manifest))), taxon))
   dry <- identical(Sys.getenv("CAST_DRY_RUN"), "1") || "--dry-run" %in% args
   app <- castSDM::cast_app(directory, workflow = file.path(root, "00_RUN_ALL.R"), run = !dry)
   if (dry) message("Shiny entry ready; no server, training or scenario computation started.")

@@ -399,7 +399,8 @@ case_inventory_metadata <- function(root, data_root, current) {
   hit <- metadata$product == "chelsa21" & metadata$layer %in% names(labels)
   metadata$label[hit] <- paste0(metadata$layer[hit], " | ", labels[metadata$layer[hit]])
   metadata$role <- utils::getFromNamespace(".cast_predictor_roles", "castSDM")(metadata$layer)
-  identifier <- grepl("identifier|globally unique|unique per", metadata$definition, ignore.case = TRUE)
+  identifier <- grepl("identifier|globally unique|unique per", metadata$definition, ignore.case = TRUE) |
+    grepl("^hydro_h90m_(basin|segment|sub_catchment)$", metadata$layer)
   metadata$role[identifier] <- "identifier"
   direction <- grepl("D8 encoding|aspect.*angle", metadata$definition, ignore.case = TRUE)
   metadata$role[direction] <- "cyclic"

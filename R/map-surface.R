@@ -29,7 +29,7 @@
                              bg = .cast_map_bg(), boundary = NULL,
                              bounds = NULL, context = 0, feather = 0,
                              alpha_col = NULL, cell_size = 0.02,
-                             basemap = "china", raster = FALSE) {
+                             basemap = "world", raster = FALSE) {
   outside <- NULL
   if (".inside" %in% names(df)) {
     outside <- df[!df$.inside, , drop = FALSE]
@@ -106,7 +106,7 @@
     ggplot2::coord_sf(xlim = bounds[c(1L, 3L)], ylim = bounds[c(2L, 4L)],
                       expand = FALSE, label_graticule = "")
   } else {
-    bb <- if (basemap == "china") .china_main_bounds() else NULL
+    bb <- if (basemap == "china") .china_main_bounds() else .cast_data_bounds(df)
     if (is.null(bb)) {
       ggplot2::coord_sf(expand = FALSE, label_graticule = "")
     } else {

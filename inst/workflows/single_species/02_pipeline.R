@@ -48,6 +48,27 @@ case_match_training_layers <- function(data, split, meta, reference_year, mode) 
   list(data = data[, cols, drop = FALSE], split = split, meta = meta, matching = matching)
 }
 
+case_predictor_trace <- function(pool, qualified, matching, screen) {
+  fields <- c("layer", "group", "product", "construct_id", "scale", "stat", "year", "role")
+  trace <- pool[, intersect(fields, names(pool)), drop = FALSE]
+  at <- match(trace$layer, qualified$layer)
+  time <- match(trace$layer, matching$layer)
+  model <- match(trace$layer, screen$scores$variable)
+  trace$domain_coverage <- qualified$coverage[at]
+  trace$presence_coverage <- qualified$presence_coverage[at]
+  trace$selected <- trace$layer %in% screen$selected
+  constructs <- pool$construct_id[trace$layer %in% matching$layer[matching$retained]]
+  trace$construct_variants <- as.integer(table(constructs)[trace$construct_id])
+  score_fields <- intersect(c("initial_vif", "final_vif", "univariate_bic", "conditional_bic"), names(screen$scores))
+  trace[score_fields] <- screen$scores[model, score_fields, drop = FALSE]
+  trace$decision <- ifelse(is.na(time), "excluded_from_prepared_predictors", matching$rule[time])
+  excluded <- !is.na(at) & !qualified$eligible[at]
+  trace$decision[excluded] <- qualified$reason[at[excluded]]
+  screened <- !is.na(model)
+  trace$decision[screened] <- screen$scores$reason[model[screened]]
+  trace
+}
+
 case_point_design <- function(split, protocol, out) {
   plan <- tryCatch(castSDM:::.cast_cv_plan(split$train, k = protocol$cv_k,
     block_method = protocol$block_method, block_size = protocol$block_size,
@@ -104,7 +125,8 @@ case_point_design <- function(split, protocol, out) {
 }
 
 run_species <- function(cfg, design_only = FALSE) {
-  run_id <- Sys.getenv("CAST_RUN_ID", castSDM:::.cast_workflow_run_id())
+  manifest <- !is.null(cfg$layer_manifest)
+  run_id <- Sys.getenv("CAST_RUN_ID", castSDM:::.cast_workflow_run_id(manifest))
   if (!grepl("^[A-Za-z0-9_-]+$", run_id)) stop("CAST_RUN_ID must contain only letters, digits, _ and -.")
   scientific_cfg <- cfg[setdiff(names(cfg), c("runtime", "resources", "projection_cores", "example_root",
     "output_root", "cache_root", "preparation_root", "diagnostic_thresholds",
@@ -114,13 +136,14 @@ run_species <- function(cfg, design_only = FALSE) {
   input_clock <- proc.time()[["elapsed"]]
   current_pool <- wf_load_current_stack(cfg, verbose = TRUE)
   prep_inputs <- case_preparation_inputs(cfg, current_pool)
-  claim <- list(schema = "cast_case_claim/4", config = scientific_cfg,
+  workflow_files <- file.path(cfg$example_root, c("01_config.R", "02_pipeline.R",
+    "data_adapter.R", "inventory.R", "prepare_data.R", "scenario_case.R"))
+  claim <- list(schema = "cast_case_claim/5", config = scientific_cfg,
     preparation = prep_inputs,
-    sources = unname(tools::md5sum(file.path(cfg$example_root,
-      c("prepare_data.R", "data_adapter.R", "scenario_case.R")))))
+    sources = stats::setNames(unname(tools::md5sum(workflow_files)), basename(workflow_files)))
   if (!design_only) {
     future <- case_inventory_read_future(cfg)
-    future_files <- future$path[future$product == "chelsa21-ensmean" &
+    future_files <- if (manifest) future$path else future$path[future$product == "chelsa21-ensmean" &
       future$ssp %in% cfg$scenario_ssps & future$period %in% cfg$scenario_periods]
     claim$future <- case_file_manifest(future_files)
     claim$future_inventory <- tools::md5sum(cfg$future_layers_csv)
@@ -219,16 +242,17 @@ run_species <- function(cfg, design_only = FALSE) {
     select_var_id = stats::setNames(meta$construct_id, meta$layer),
     select_category = stats::setNames(meta$group, meta$layer),
     select_roles = stats::setNames(meta$role, meta$layer),
-    response_data = case_response_validation(cfg, matched$split, meta),
+    response_data = if (!manifest) case_response_validation(cfg, matched$split, meta),
     cache_dir = cfg$cache_root, output_dir = file.path(out, "training"),
     report_meta = list(taxon = cfg$species_name,
-      purpose = "CHELSA ensemble-mean climate projections; nonclimate predictors held current")))
+      purpose = if (manifest) "Paired predictions from declared environmental layers" else
+        "CHELSA ensemble-mean climate projections; nonclimate predictors held current")))
   selected <- result$screen$selected
   # Preserve the meaning of repeated library layers without inventing an
   # ecological ranking or silently choosing a depth/scale for the user.
-  semantics <- meta[, intersect(c("layer", "group", "product", "construct_id", "scale", "stat", "year", "role"), names(meta)), drop = FALSE]
-  semantics$selected <- semantics$layer %in% selected
-  semantics$construct_variants <- as.integer(table(meta$construct_id)[meta$construct_id])
+  qualified <- utils::read.csv(file.path(preparation, "predictor_qualification.csv"))
+  semantics <- case_predictor_trace(attr(current_pool, "nsdm_layers"), qualified,
+    matched$matching, result$screen)
   utils::write.csv(semantics, file.path(out, "predictor_semantics.csv"), row.names = FALSE)
   groups <- sort(unique(prepared_meta$group))
   pool_summary <- data.frame(group = groups,
@@ -237,9 +261,9 @@ run_species <- function(cfg, design_only = FALSE) {
     selected = vapply(groups, function(g) sum(meta$group == g & meta$layer %in% selected), integer(1)))
   utils::write.csv(pool_summary, file.path(out, "predictor_pool_summary.csv"), row.names = FALSE)
   message("Retained predictor categories: ", paste(paste0(pool_summary$group, "=", pool_summary$selected), collapse = ", "),
-    ". VIF is a collinearity check, not ecological or causal relevance selection.")
-  message("Predictor context: ", sum(semantics$selected & semantics$construct_variants > 1L),
-    " retained layers share a construct with another candidate; see predictor_semantics.csv for scale and source context. No fixed predictor quota is imposed.")
+    " (method=", p$select_method, ").")
+  message("Predictor context: ", sum(semantics$selected & semantics$construct_variants > 1L, na.rm = TRUE),
+    " retained layers share a construct with another candidate. See predictor_semantics.csv for the coverage, decision and VIF of every loaded layer.")
   excluded <- qc[qc$qc_reason == "missing_environment", , drop = FALSE]
   if (nrow(excluded) && "missing_predictors" %in% names(excluded)) {
     excluded$missing_final_predictors <- vapply(strsplit(excluded$missing_predictors, ";", fixed = TRUE),
@@ -250,7 +274,8 @@ run_species <- function(cfg, design_only = FALSE) {
     message("Frozen validation cohort: ", sum(excluded$complete_on_final_predictors),
       " excluded records are complete on final predictors. They are not added after validation; candidate-pool or missingness policy changes require a new declared run.")
   }
-  current <- timed("selected_environment", wf_load_current_stack(cfg, varnames = selected))
+  current <- timed("selected_environment", current_pool[[selected]])
+  message("Current projection stack: ", terra::nlyr(current), " fitted layers from the verified input stack.")
   scenarios <- timed("scenario_inputs", case_scenarios(cfg, selected, current, out))
   mask <- terra::rast(file.path(preparation, "analysis_domain_mask.tif"))
   projection_resources <- cfg$resources
@@ -286,16 +311,20 @@ run_species <- function(cfg, design_only = FALSE) {
       sum(terms$edf < .1, na.rm = TRUE), " with EDF < 0.1. These summaries do not remove predictors or identify causal effects.")
   }
   report_scope <- footprint[footprint$scenario == scenarios$report, ]
+  support_label <- if (identical(as.numeric(cfg$support_probs), c(0, 1)))
+    "the observed marginal training ranges" else "the declared marginal training-quantile envelope"
   message("Reporting map scope: ", report_scope$n_valid, " paired valid cells; ",
-    report_scope$n_supported, " inside the declared central marginal-quantile envelope. Outside this envelope does not necessarily mean outside the observed training range. Blank areas are outside the declared analysis domain or lack paired predictions. Grid area must be interpreted according to this domain.")
+    report_scope$n_supported, " inside ", support_label,
+    ". Blank areas are outside the declared analysis domain or lack paired predictions.")
   case <- list(schema = "cast_single_species/1", analysis_key = claim$key, species = cfg$species_name,
     cfg = cfg, report_scenario = scenarios$report, preparation = preparation,
     training = "training/result.rds", comparison = "comparison/comparison.rds",
     script_hashes = cfg$runtime$script_hashes %||%
       tools::md5sum(list.files(cfg$example_root, pattern = "\\.R$", full.names = TRUE)),
     session = utils::capture.output(utils::sessionInfo()))
-  file.copy(file.path(cfg$example_root, "config", "predictor_metadata.csv"),
-    file.path(out, "predictor_metadata.csv"), overwrite = TRUE)
+  dictionary <- file.path(cfg$example_root, "config", "predictor_metadata.csv")
+  if (!manifest && file.exists(dictionary))
+    file.copy(dictionary, file.path(out, "predictor_metadata.csv"), overwrite = TRUE)
   case_file <- file.path(out, "case.rds")
   castSDM:::.cast_atomic_rds(case, case_file)
   # Shiny computes the selected factor on demand; publication figure 03 can

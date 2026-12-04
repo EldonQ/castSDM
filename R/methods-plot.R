@@ -195,7 +195,7 @@ plot.cast_predict <- function(x, model = NULL, basemap = "world",
     )
 
   p <- .add_china_dashline(p, basemap)
-  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap)
+  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = pred)
   .add_china_south_sea_inset(
     p, basemap, data = pred, value_var = hss_col, bg_fill = .cast_map_bg(),
     raster = large_grid,
@@ -442,7 +442,7 @@ plot.cast_cv <- function(x, lon = NULL, lat = NULL,
     )
 
   p_map <- .add_china_dashline(p_map, basemap)
-  p_map <- .add_china_outline(p_map, basemap) + .coord_for_map(basemap)
+  p_map <- .add_china_outline(p_map, basemap) + .coord_for_map(basemap, data = map_df)
   p_map <- .add_china_south_sea_inset(
     p_map, basemap, data = map_df, value_var = "fold", bg_fill = .cast_map_bg(),
     scale = ggplot2::scale_color_manual(values = fold_pal, guide = "none")
@@ -540,7 +540,7 @@ plot.cast_ensemble <- function(x, basemap = "world", ...) {
     )
 
   p <- .add_china_dashline(p, basemap)
-  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap)
+  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = pred)
   .add_china_south_sea_inset(
     p, basemap, data = pred, value_var = "hss_ensemble", raster = large_grid,
     bg_fill = .cast_map_bg(),
@@ -636,7 +636,7 @@ plot.cast_project <- function(x, scenario = NULL, basemap = "world", ...) {
     )
 
   p <- .add_china_dashline(p, basemap)
-  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap)
+  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = change)
   .add_china_south_sea_inset(
     p, basemap, data = change, value_var = "change", raster = large_grid,
     bg_fill = change_bg,
@@ -800,18 +800,26 @@ load_basemap <- function(type = "world") {
   as.numeric(sf::st_bbox(china))
 }
 
-#' Full national extent for China plots
-#'
-#' China maps always show the complete, standard national frame; a
-#' range-restricted species is never cropped to its coloured cells. Seamless
-#' colour across the country is achieved instead by filling the whole basemap
-#' with each map's null/background colour (see the per-map `fill`), so cells
-#' outside the accessible area continue the surface rather than cutting it.
+#' Compute padded WGS84 bounding box from plotted data coordinates
 #' @keywords internal
 #' @noRd
-.coord_for_map <- function(basemap) {
-  if (!identical(basemap, "china")) return(ggplot2::coord_sf(expand = FALSE))
-  bounds <- .china_main_bounds()
+.cast_data_bounds <- function(df, pad = 0.05) {
+  if (!is.data.frame(df) || !all(c("lon", "lat") %in% names(df))) return(NULL)
+  lon <- df$lon[is.finite(df$lon)]
+  lat <- df$lat[is.finite(df$lat)]
+  if (!length(lon) || !length(lat)) return(NULL)
+  rx <- range(lon); ry <- range(lat)
+  dx <- max(diff(rx) * pad, 0.25)
+  dy <- max(diff(ry) * pad, 0.25)
+  c(max(-180, rx[1L] - dx), max(-90, ry[1L] - dy),
+    min(180, rx[2L] + dx), min(90, ry[2L] + dy))
+}
+
+#' Map coordinate extent (auto-zoomed to data for global basemaps)
+#' @keywords internal
+#' @noRd
+.coord_for_map <- function(basemap, data = NULL) {
+  bounds <- if (identical(basemap, "china")) .china_main_bounds() else .cast_data_bounds(data)
   if (is.null(bounds)) return(ggplot2::coord_sf(expand = FALSE))
   ggplot2::coord_sf(xlim = bounds[c(1, 3)], ylim = bounds[c(2, 4)],
                     expand = FALSE, datum = NA)
@@ -883,7 +891,7 @@ load_basemap <- function(type = "world") {
   )
 }
 
-#' Compact human-readable label for a raw CHECO26 predictor name
+#' Compact human-readable label for a predictor name
 #' @keywords internal
 #' @noRd
 .cast_var_label <- function(vars) {
@@ -910,55 +918,24 @@ load_basemap <- function(type = "world") {
     bio17 = "precipitation of driest quarter",
     bio18 = "precipitation of warmest quarter",
     bio19 = "precipitation of coldest quarter")
-  bio_hit <- match(lab, names(bio))
+  bio_hit <- match(tolower(lab), names(bio))
   is_bio <- !is.na(bio_hit)
   lab[is_bio] <- paste0(bio[bio_hit[is_bio]], " (", lab[is_bio], ")")
 
-  prop <- regexec(
-    "^lulc_(?:glu1km|hlu1km|clcd)_[0-9]{4}_(.+?)_prop(?:_f([0-9]+))?$",
-    lab, perl = TRUE)
-  prop <- regmatches(lab, prop)
-  for (i in which(lengths(prop) > 0L)) {
-    cls <- gsub("_", " ", prop[[i]][2])
-    cls <- sub("^mngforest$", "managed forest", cls)
-    cls <- sub("^grassshrub$", "grass/shrub", cls)
-    scale <- prop[[i]][3]
-    lab[i] <- paste0("LULC ", cls, " proportion",
-      if (nzchar(scale)) paste0(" (", as.integer(scale) / 1000, " km window)") else "")
+  # Generic cleanup for arbitrary predictor names
+  non_bio <- !is_bio
+  if (any(non_bio)) {
+    x <- lab[non_bio]
+    buf <- regexec("^(.+)_f([0-9]+)$", x, perl = TRUE)
+    m <- regmatches(x, buf)
+    for (i in which(lengths(m) > 0L)) {
+      km <- as.numeric(m[[i]][3L]) / 1000
+      x[i] <- paste0(m[[i]][2L], " (", km, " km)")
+    }
+    x <- gsub("_", " ", x, fixed = TRUE)
+    x <- trimws(gsub("\\s+", " ", x))
+    lab[non_bio] <- x
   }
-  metric <- regexec(
-    "^lulc_(?:glu1km|hlu1km|clcd)_[0-9]{4}_(.+?)(?:_f([0-9]+))?$",
-    lab, perl = TRUE)
-  metric <- regmatches(lab, metric)
-  for (i in which(lengths(metric) > 0L)) {
-    if (grepl("_prop$", metric[[i]][2])) next
-    met <- gsub("_", " ", metric[[i]][2])
-    scale <- metric[[i]][3]
-    lab[i] <- paste0("LULC ", met,
-      if (nzchar(scale)) paste0(" (", as.integer(scale) / 1000, " km window)") else "")
-  }
-  soil <- regexec("^soil_csdlv2_(.+)_([0-9]+)$", lab, perl = TRUE)
-  soil <- regmatches(lab, soil)
-  for (i in which(lengths(soil) > 0L)) {
-    lab[i] <- paste0("Soil ", gsub("_", " ", soil[[i]][2]),
-                     " (", soil[[i]][3], " cm)")
-  }
-
-  repl <- c(
-    "aridityindexthornthwaite" = "aridity index",
-    "maxtempcoldest" = "max temp coldest month",
-    "mintempwarmest" = "min temp warmest month",
-    "etccdi_cwd" = "consecutive wet days",
-    "topowet" = "topographic wetness",
-    "landcover_igbp" = "land cover (IGBP)",
-    "lu_water_prop" = "surface water proportion",
-    "lu_urban" = "urban proportion",
-    "lu_cropland" = "cropland proportion")
-  for (nm in names(repl)) lab <- gsub(nm, repl[[nm]], lab, fixed = TRUE)
-  lab <- gsub("^lu_", "", lab)
-  lab <- gsub("^anthro_", "human ", lab)
-  lab <- gsub("_", " ", lab)
-  lab <- trimws(gsub("\\s+", " ", lab))
   substr(lab, 1, 1) <- toupper(substr(lab, 1, 1))
   lab
 }

@@ -7,8 +7,10 @@
 cast_protocol(
   models = c("rf", "maxent", "gam"),
   train_fraction = 0.7,
-  select_method = c("vif", "full"),
-  select_vif_threshold = 10,
+  select_method = c("collinear", "collinear_bic", "vif", "bic", "full"),
+  select_vif_threshold = 5,
+  select_cor_threshold = 0.7,
+  select_preference = NULL,
   rf_ntree = 500L,
   rf_mtry = NULL,
   maxent_classes = NULL,
@@ -45,10 +47,18 @@ Default all three.}
 \item{train_fraction}{Hold-out fraction rule: fraction of rows assigned
 to the training split (spatial block split). Default \code{0.7}.}
 
-\item{select_method}{\code{"vif"} (default, iterative VIF screening) or
-\code{"full"} (keep every varying predictor).}
+\item{select_method}{\code{"collinear"} (default, preference-ordered correlation +
+VIF screening), \code{"collinear_bic"} (decorrelation + forward conditional BIC),
+\code{"vif"} (unsupervised iterative VIF), \code{"bic"} (forward conditional BIC), or
+\code{"full"} (keep every varying predictor). See \code{\link[=cast_select]{cast_select()}}.}
 
-\item{select_vif_threshold}{Maximum retained VIF, default \code{10}.}
+\item{select_vif_threshold}{Maximum retained VIF, default \code{5}.}
+
+\item{select_cor_threshold}{Maximum pairwise \verb{|r|} for \code{"collinear"} /
+\code{"collinear_bic"}, default \code{0.7}.}
+
+\item{select_preference}{Optional character vector of predictor names to
+prioritise when breaking collinearity ties in \code{"collinear"} / \code{"collinear_bic"}.}
 
 \item{rf_ntree}{RF trees. Default \code{500}.}
 
@@ -78,9 +88,6 @@ Missing CRS or failed designs stop instead of silently changing strategy.}
 
 \item{block_size}{Optional block edge length in metres for \code{"blockcv"}.}
 
-\item{holdout_block_size}{Optional separate outer hold-out block edge length
-in metres. Defaults to \code{block_size}; inner CV always uses \code{block_size}.}
-
 \item{buffer, buffer_unit}{Fold-boundary exclusion band for training rows
 (see \code{\link[=cast_cv]{cast_cv()}}). Default \code{0}.}
 
@@ -106,6 +113,9 @@ Required for projected coordinates; geographic lon/lat default to EPSG:4326.}
 
 \item{gam_backend}{\code{"bam"} (default: discrete fREML, threaded) or
 \code{"gam"} (the previous REML fit). These are distinct fitting policies.}
+
+\item{holdout_block_size}{Optional separate outer hold-out block edge length
+in metres. Defaults to \code{block_size}; inner CV always uses \code{block_size}.}
 }
 \value{
 A \code{cast_protocol} object (a validated list). Use \code{print()} to see

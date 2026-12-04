@@ -129,9 +129,18 @@
   geometry <- list(dim = dim(x), extent = as.vector(terra::ext(x)), crs = terra::crs(x), names = names(x))
   src <- terra::sources(x, bands = TRUE)
   if (is.data.frame(src) && "source" %in% names(src) && all(nzchar(src$source)) && all(file.exists(src$source))) {
+    strict <- isTRUE(getOption("castSDM.strict_file_hash", FALSE))
     hashes <- vapply(src$source, function(p) {
       p <- normalizePath(p, winslash = "/")
-      if (!exists(p, memo, inherits = FALSE)) assign(p, unname(tools::md5sum(p)), memo)
+      if (!exists(p, memo, inherits = FALSE)) {
+        sig <- if (strict) {
+          unname(tools::md5sum(p))
+        } else {
+          fi <- file.info(p)
+          paste(p, fi$size, format(fi$mtime, "%Y-%m-%dT%H:%M:%OS3Z", tz = "UTC"), sep = "|")
+        }
+        assign(p, sig, memo)
+      }
       get(p, memo, inherits = FALSE)
     }, character(1))
     return(.cast_digest(list(geometry, content = unname(hashes), bands = src$bands)))

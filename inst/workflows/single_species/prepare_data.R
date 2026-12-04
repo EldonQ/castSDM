@@ -6,9 +6,15 @@
 case_file_manifest <- function(stacks) {
   files <- if (inherits(stacks, "SpatRaster")) unique(terra::sources(stacks)) else unique(stacks)
   if (!length(files) || any(!file.exists(files))) stop("Missing file-backed data input.")
-  data.frame(path = normalizePath(files, winslash = "/"), size = file.info(files)$size,
-    sha256 = vapply(files, function(p) digest::digest(file = p, algo = "sha256"), character(1)),
-    stringsAsFactors = FALSE)
+  fi <- file.info(files)
+  strict <- identical(Sys.getenv("CAST_STRICT_HASH", "0"), "1")
+  sig <- if (strict) {
+    vapply(files, function(p) digest::digest(file = p, algo = "sha256"), character(1))
+  } else {
+    paste(fi$size, format(fi$mtime, "%Y-%m-%dT%H:%M:%OS3Z", tz = "UTC"), sep = "|")
+  }
+  data.frame(path = normalizePath(files, winslash = "/"), size = fi$size,
+    signature = unname(sig), stringsAsFactors = FALSE)
 }
 
 case_preparation_source <- function(cfg) {
@@ -132,7 +138,7 @@ read_occurrences <- function(cfg) {
     checks <- c(checks, case_year_checks(raw$year, cfg))
     raw$qc_reason <- "kept"
     for (reason in names(checks)) raw$qc_reason[raw$qc_reason == "kept" & checks[[reason]]] <- reason
-    mask <- terra::rast(file.path(cfg$nsdm_data_root, "mask_china.tif"))
+    mask <- terra::rast(case_reference_mask(cfg))
     raw$x_albers <- raw$y_albers <- raw$grid_cell <- NA_real_
     eligible <- which(raw$qc_reason == "kept")
     if (length(eligible)) {
@@ -173,6 +179,13 @@ read_occurrences <- function(cfg) {
     out <- data.frame(
       lon = as.numeric(raw[[lon]]), lat = as.numeric(raw[[lat]]),
       year = year, source_file = raw$source_file, stringsAsFactors = FALSE)
+    if (!is.null(cfg$occurrence_crs)) {
+      finite <- is.finite(out$lon) & is.finite(out$lat)
+      xy <- sf::sf_project(sf::st_crs(cfg$occurrence_crs)$wkt,
+        terra::crs(terra::rast(case_reference_mask(cfg))),
+        as.matrix(out[finite, c("lon", "lat"), drop = FALSE]), warn = FALSE)
+      out[finite, c("lon", "lat")] <- as.data.frame(xy)
+    }
     occurrence_audit <- data.frame(
       source_file = out$source_file,
       x_albers = out$lon, y_albers = out$lat,
@@ -197,7 +210,7 @@ prep_fingerprint_inputs <- function(cfg, raster_manifest,
   domain_mode <- cfg$domain_mode %||% "national"
   domain_source <- switch(
     domain_mode,
-    national = file.path(cfg$nsdm_data_root, "mask_china.tif"),
+    national = case_reference_mask(cfg),
     custom_mask = cfg$analysis_domain_mask_file %||% NA_character_,
     NA_character_)
   domain_md5 <- if (length(domain_source) &&
@@ -232,7 +245,7 @@ prep_fingerprint_inputs <- function(cfg, raster_manifest,
                    "occurrence_year_range", "occurrence_keep_unknown_year", "occurrence_year_semantics",
                    "occurrence_thin_km", "occurrence_thin_order", "occurrence_basis_of_record",
                    "preprocessing_scope",
-                   "domain_mode", "analysis_domain_mask_file",
+                   "domain_mode", "analysis_domain_mask_file", "occurrence_crs",
                    "bg_n", "predictor_min_coverage", "predictor_missing",
                    "bg_strategy",
                    "bg_target_group", "bg_target_group_file", "seed")],
@@ -470,7 +483,7 @@ prepare_species <- function(cfg, current, prep_inputs) {
   } else {
     NA_real_
   }
-  national_cells <- terra::global(terra::rast(file.path(cfg$nsdm_data_root, "mask_china.tif")) > 0, "sum", na.rm = TRUE)[[1L]]
+  national_cells <- terra::global(terra::rast(case_reference_mask(cfg)) > 0, "sum", na.rm = TRUE)[[1L]]
   domain_summary <- data.frame(
     domain_mode = domain_info$mode,
     domain_label = analysis_domain_label(domain_info$mode),

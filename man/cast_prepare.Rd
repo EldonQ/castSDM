@@ -39,7 +39,8 @@ auto-detection picks up metadata columns (e.g., occurrence indicators).}
 \code{"random"}. Spatial splits require a feasible block design.}
 
 \item{block_method}{Spatial blocking for \code{split = "spatial"}: \code{"auto"} (default,
-block size from sample geometry and class counts), \code{"blockcv"} (physical size or autocorrelation range),
+block size from sample geometry and class counts), \code{"blockcv"} (physical
+size or autocorrelation range),
 \code{"grid"} (k-means on grid-cell centroids; dependency-free fallback), or
 \code{"env"} (k-means on the scaled predictor matrix, so blocks are contiguous
 in environmental space; Roberts et al. 2017-style environmental

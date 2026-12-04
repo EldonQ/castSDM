@@ -272,22 +272,25 @@
     setup_result <- shiny::reactiveVal(NULL)
     setup_request <- function(run) {
       optional_path <- function(value) if (nzchar(trimws(value %||% ""))) trimws(value)
-      list(operation = "setup", path = input$setup_path, data_dir = input$setup_data,
+      manifest <- optional_path(input$setup_manifest)
+      if (is.null(manifest)) cli::cli_abort("Supply a layer manifest CSV.")
+      list(operation = "setup", path = input$setup_path, data_dir = dirname(manifest),
         occurrence_file = input$setup_occurrence, species = input$setup_species,
-        design_only = !run,
-        settings = list(domain = input$setup_domain,
-          domain_mask = if (identical(input$setup_domain, "custom_mask")) input$setup_domain_mask else NULL,
+        design_only = FALSE,
+        settings = list(domain = "custom_mask", layer_manifest = manifest,
+          domain_mask = input$setup_domain_mask, occurrence_crs = optional_path(input$setup_occurrence_crs),
           input_type = input$setup_input,
           validation_target = input$setup_validation_target,
           predictor_file = optional_path(input$setup_predictor_file),
           target_group_file = optional_path(input$setup_target_group),
           projection_cores = if (is.finite(input$setup_projection_cores %||% NA_real_)) input$setup_projection_cores else NULL,
-          lulc_product = input$setup_lulc, models = input$setup_models, cv_k = input$setup_cv,
+          models = input$setup_models, cv_k = input$setup_cv, select_method = input$setup_select %||% "vif",
           block_method = input$setup_block_method,
           block_size = if (identical(input$setup_block_method, "blockcv") && is.finite(input$setup_block_size %||% NA_real_)) input$setup_block_size else NULL,
           holdout_block_size = if (identical(input$setup_block_method, "blockcv") && is.finite(input$setup_holdout_block_size %||% NA_real_)) input$setup_holdout_block_size else NULL,
           thin_km = input$setup_thin %||% 0, predictor_min_coverage = input$setup_coverage %||% .95,
-          background_points = if (is.finite(input$setup_background %||% NA_real_)) input$setup_background else NULL, vif_threshold = input$setup_vif %||% 10,
+          background_points = if (is.finite(input$setup_background %||% NA_real_)) input$setup_background else NULL,
+          vif_threshold = input$setup_vif %||% formals(cast_protocol)$select_vif_threshold,
           predictor_missing = input$setup_missing %||% "complete_cases",
           resources = list(cores = input$setup_cores, workers = input$setup_workers, memory_mb = input$setup_memory)), run = run)
     }
@@ -308,7 +311,7 @@
     output$setup_summary <- shiny::renderUI({
       x <- setup_result(); if (is.null(x)) return(NULL)
       if (isTRUE(x$run)) return(shiny::tags$p(class = "cast-setup-receipt", "Analysis completed.", shiny::tags$br(), x$case_dir))
-      if (is.null(x$design_dir)) return(NULL)
+      if (is.null(x$design_dir)) return(shiny::tags$p(class = "cast-setup-receipt", "Input checks passed.", shiny::tags$br(), x$path))
       balance <- utils::read.csv(file.path(x$design_dir, "cv_fold_design.csv"))
       shiny::tags$p(class = "cast-setup-receipt",
         sprintf("\u7a7a\u95f4\u9884\u68c0\u5b8c\u6210\uff0c%d/%d \u6298\u53ef\u8ba1\u7b97\u533a\u5206\u5ea6\uff0c\u6700\u5c11\u8bad\u7ec3\u51fa\u73b0\u70b9\u4e3a %d\u3002",
@@ -321,7 +324,7 @@
       if (!is.null(logfile) && file.exists(logfile))
         log_text(paste(utils::tail(readLines(logfile, warn = FALSE, encoding = "UTF-8"), 60L), collapse = "\n"))
       if (identical(pending$operation, "setup") && isTRUE(pending$run)) {
-        directory <- file.path(pending$path, "output", .cast_workflow_run_id(), pending$species, "comparison", "progress")
+        directory <- file.path(pending$path, "output", .cast_workflow_run_id(!is.null(pending$settings$layer_manifest)), pending$species, "comparison", "progress")
         files <- if (dir.exists(directory)) list.files(directory, pattern = "[.]rds$", full.names = TRUE) else character()
         states <- lapply(files, function(f) tryCatch(readRDS(f), error = function(e) NULL))
         states <- Filter(Negate(is.null), states)
@@ -491,13 +494,42 @@
       } else palette <- leaflet::colorNumeric(c("#F5F7FA", "#468FAF", "#014F86"), c(0, 1), na.color = "#00000000")
       proxy <- leaflet::addRasterImage(proxy, r, colors = palette, project = FALSE,
         opacity = .85, layerId = "response", maxBytes = 8 * 1024 * 1024)
+      cmp <- project()
+      range_support <- !is.null(cmp) && is.data.frame(cmp$comparison$support_scope) &&
+        nrow(cmp$comparison$support_scope) && all(cmp$comparison$support_scope$criterion == "observed_training_range")
       if (layer == "support_total") leaflet::addLegend(proxy,
-        colors = palette(c(0, 1, 2)), labels = c("Outside quantile box", "Inside quantile box", "Mixed native cells"), title = "Quantile envelope", opacity = .85) else
+        colors = palette(c(0, 1, 2)),
+        labels = if (range_support) c("Outside observed range", "Inside observed range", "Mixed native cells") else
+          c("Outside quantile box", "Inside quantile box", "Mixed native cells"),
+        title = if (range_support) "Observed range" else "Quantile envelope", opacity = .85) else
       if (direction) leaflet::addLegend(proxy,
         colors = palette(ids), labels = c("Both negative", "Both zero", "Both positive", "Opposite signs", "Zero in one background"),
         title = "Background directions", opacity = .85) else
         leaflet::addLegend(proxy, pal = palette, values = if (layer == "response_group") ids else
           if (signed) limits else c(0, 1), title = if (signed) "Suitability response" else layer, opacity = .85)
+    })
+    shiny::observe({
+      input$layer; input$supported_only
+      p <- project(); x <- active()
+      proxy <- leaflet::leafletProxy("map", session)
+      proxy <- leaflet::clearGroup(proxy, "refit_support")
+      proxy <- leaflet::removeControl(proxy, "refit_legend")
+      if (!isTRUE(input$refit_support) || is.null(p) || is.null(x) || !is.null(x$settings$shifts)) return()
+      d <- p$run$diagnostics$response_refit_locations
+      if (!is.data.frame(d) || !"scenario" %in% names(d)) return()
+      d <- d[d$scenario == x$settings$scenario & d$in_common & is.finite(d$refit_agreement), , drop = FALSE]
+      if (!nrow(d)) return()
+      points <- sf::st_as_sf(d, coords = c("lon", "lat"),
+        crs = sf::st_crs(p$run$protocol$coords_crs %||% 4326))
+      points <- sf::st_transform(points, 4326)
+      xy <- sf::st_coordinates(points)
+      palette <- leaflet::colorNumeric(c("#B35806", "#F7F7F7", "#2166AC"),
+        domain = c(0, 1), na.color = "#00000000")
+      proxy <- leaflet::addCircleMarkers(proxy, lng = xy[, 1L], lat = xy[, 2L],
+        radius = 4, color = "#FFFFFF", weight = .6, fillColor = palette(d$refit_agreement),
+        fillOpacity = .9, group = "refit_support")
+      leaflet::addLegend(proxy, "bottomleft", pal = palette, values = c(0, 1),
+        title = "Refit sign agreement", layerId = "refit_legend", opacity = .9)
     })
     shiny::observeEvent(list(input$map_click, input$profile_driver, active()), {
       shiny::req(project(), active(), input$profile_driver)
@@ -519,8 +551,12 @@
     output$point <- shiny::renderTable({
       shiny::validate(shiny::need(point(), "\u8bf7\u5728\u5206\u6790\u57df\u5185\u70b9\u51fb\u5730\u56fe\u3002"))
       p <- point(); z <- unlist(p$values)
+      cmp <- project()
+      range_support <- !is.null(cmp) && is.data.frame(cmp$comparison$support_scope) &&
+        nrow(cmp$comparison$support_scope) && all(cmp$comparison$support_scope$criterion == "observed_training_range")
       labels <- c(current = "Suitability before", future = "Suitability after", total_change = "Change",
-        support_total = "Quantile envelope (1/0)", total_sd = "Model disagreement")
+        support_total = if (range_support) "Observed range (1/0)" else "Quantile envelope (1/0)",
+        total_sd = "Model disagreement")
       fields <- names(z)
       known <- fields %in% names(labels)
       fields[known] <- unname(labels[fields[known]])
@@ -612,14 +648,18 @@
         (d$contrast == "total" | d$driver %in% focus), , drop = FALSE]
       d$criterion <- ifelse(d$criterion == "observed_training_range",
         "\u5b9e\u9645\u89c2\u6d4b\u8303\u56f4", "\u4e2d\u592e\u5206\u4f4d\u6570\u5305\u7edc")
+      for (nm in c("reference_n_common", "reference_agreement_mean", "reference_all_agree_fraction",
+          "reference_majority_oppose_fraction")) if (!nm %in% names(d)) d[[nm]] <- NA_real_
       d <- d[, c("driver", "contrast", "criterion", "n_locations", "n_common",
         "n_common_presence", "n_common_background", "n_driver_selected",
         "n_direction_agree_when_selected", "direction_agree_when_selected",
-        "direction_unanimous_fraction")]
+        "direction_unanimous_fraction", "reference_n_common", "reference_agreement_mean",
+        "reference_all_agree_fraction", "reference_majority_oppose_fraction")]
       names(d) <- c("\u56e0\u5b50", "\u5bf9\u6bd4", "\u8303\u56f4\u53e3\u5f84", "\u7559\u51fa\u4f4d\u7f6e\u6570", "\u5171\u540c\u4f4d\u7f6e",
         "\u5b58\u5728\u70b9", "\u80cc\u666f\u70b9", "\u5165\u9009\u6298\u6570",
         "\u5165\u9009\u540e\u540c\u5411\u4f4d\u7f6e", "\u5165\u9009\u540e\u540c\u5411\u6bd4\u4f8b",
-        "\u6240\u6709\u6298\u540c\u65b9\u5411\u6bd4\u4f8b")
+        "\u6240\u6709\u6298\u540c\u65b9\u5411\u6bd4\u4f8b", "\u53ef\u4e0e\u53d1\u5e03\u56fe\u5bf9\u7167\u70b9\u6570", "\u4e0e\u53d1\u5e03\u56fe\u5e73\u5747\u540c\u5411",
+        "\u4e0e\u53d1\u5e03\u56fe\u5168\u6298\u540c\u5411", "\u591a\u6570\u6298\u53cd\u5411\u53d1\u5e03\u56fe")
       d
     }, digits = 5)
     output$native_response <- shiny::renderTable({
@@ -748,8 +788,9 @@
 #'   Restores a saved view/response request, layer, map position and point query.
 #'   Original case files must remain available. It never submits a workflow.
 #' @return Invisibly the result of `shiny::runApp()`, or the app when `run = FALSE`.
-#' @details Shiny, bslib, leaflet and callr are optional interface dependencies.
-#'   Background jobs receive paths/settings and pin the calling installation.
+#' @details Shiny, bslib, leaflet and callr are required only for the interactive
+#'   app; modeling and raster maps do not load them. Background jobs receive
+#'   paths/settings and pin the calling installation.
 #'   Map previews are downsampled; point queries use native-grid results.
 #'   Model responses, descriptive groups and model disagreement do not identify
 #'   ecological causal effects, CATE, probability changes or sampling intervals.
@@ -762,8 +803,9 @@ cast_app <- function(case_dir = NULL, workflow = NULL, run = TRUE,
     check_suggested(pkg, "for the environmental response application")
   if (is.null(case_dir)) {
     root <- if (!is.null(workflow)) dirname(workflow) else file.path(getwd(), "castSDM_analysis")
-    selected <- .cast_workflow_selection(root, allow_unconfigured = TRUE)$species
-    case_dir <- if (!is.null(selected)) file.path(root, "output", .cast_workflow_run_id(), selected) else root
+    saved <- .cast_workflow_selection(root, allow_unconfigured = TRUE)
+    case_dir <- if (!is.null(saved$species)) file.path(root, "output",
+      .cast_workflow_run_id(!is.null(saved$settings$layer_manifest)), saved$species) else root
   }
   if (!is.character(case_dir) || length(case_dir) != 1L || is.na(case_dir) || !nzchar(case_dir))
     cli::cli_abort("Supply a case directory.")

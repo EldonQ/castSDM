@@ -15,7 +15,7 @@ cast_compare(
   weights = NULL,
   threshold = NULL,
   mask = NULL,
-  support_probs = c(0.01, 0.99),
+  support_probs = c(0, 1),
   clamp = FALSE,
   domain = c("common", "scenario"),
   output_dir = NULL,
@@ -60,7 +60,8 @@ threshold is inherited when available; no binary result is invented.}
 
 \item{mask}{Optional aligned raster mask, or numeric/logical table-row mask.}
 
-\item{support_probs}{Training marginal quantiles, default \code{c(.01, .99)}.
+\item{support_probs}{Training marginal probabilities, default \code{c(0, 1)}
+for the observed range. Use \code{c(.01, .99)} for the stricter central envelope.
 \code{NULL} disables support. Missing training references give unassessed support.}
 
 \item{clamp}{Apply the same training-range clamp to every model. Support is

@@ -103,8 +103,14 @@ cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
   }
   bind <- function(x) if (length(x)) do.call(rbind, x) else NULL
   folds <- .cast_diagnostic_folds(cv)
+  range_support <- !is.null(comparison) && is.data.frame(comparison$support_scope) &&
+    nrow(comparison$support_scope) && all(comparison$support_scope$criterion == "observed_training_range")
+  support_definition <- if (range_support)
+    "Finite and within the observed training marginal range in current and ALL futures. This does not establish joint support or AOA." else
+    "Finite and within the declared marginal training-quantile envelope in current and ALL futures. Central tails are not necessarily outside observed ranges; neither box establishes multivariate AOA."
   definitions <- data.frame(metric = c("average_precision", "pr_auc", "brier/logloss", "omission_at_threshold",
-    "omission_5/10 (legacy)", "mpa (legacy)", "native_same_fit", "common_support", "model_sd"),
+    "omission_5/10 (legacy)", "mpa (legacy)", "native_same_fit", "common_support", "model_sd",
+    "refit_reference_agreement"),
     definition = c("Non-interpolated precision-recall step integral (AP); constant-score baseline equals sampled positive fraction.",
     "Trapezoidal precision-recall area; not AP. A constant score gives (1 + prevalence)/2; omitted for the constant baseline row.",
     "Loss for sampled presence/background labels; not ecological probability calibration.",
@@ -112,8 +118,9 @@ cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
     "Presence omission below the top 5/10 percent cutoff of all evaluation scores; not training-presence omission.",
     "Fraction of evaluation sample above its presence-score 10th percentile; not geographic area.",
     "Same fitted engine before score shift; fitting weights and variables are unchanged.",
-    "Finite and within the declared marginal training-quantile envelope in current and ALL futures. Central tails are not necessarily outside observed ranges; neither box establishes multivariate AOA.",
-    "Sample SD of paired model contrasts; not SE, confidence interval or significance."))
+    support_definition,
+    "Sample SD of paired model contrasts; not SE, confidence interval or significance.",
+    "At a common hold-out location with a finite map value, fraction of spatial refits matching the published change sign; majority opposition means more than half predict the opposite nonzero sign."))
   notes <- data.frame(code = c("sampled_response", "holdout_policy", "oof_scope", "support_scope", "score_shift"),
     detail = c("Background labels are not verified absences; sampled prevalence changes probability losses and PR-AUC.",
       "Hold-out labels evaluate the declared policy only. Do not select a new policy on these labels.",
@@ -131,14 +138,24 @@ cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
   if (nrow(folds %||% data.frame()) && any(folds$n_presence == 0 | folds$n_background == 0))
     notes <- rbind(notes, data.frame(code = "single_class_fold", detail = "At least one spatial fold lacks a response class; inspect coverage before using thresholds."))
   spatial <- object$spatial_baseline
-  if (is.null(spatial) && !is.null(object$output_dir)) {
+  split <- NULL
+  needs_coordinates <- !is.null(comparison) && !is.null(cv$response_validation) &&
+    is.null(cv$response_validation$coordinates)
+  if (!is.null(object$output_dir) && (is.null(spatial) ||
+      needs_coordinates)) {
     split <- tryCatch(.cast_figure_split(object), error = function(e) NULL)
-    spatial <- .cast_spatial_baseline(split, object$protocol$coords_crs)
+    if (is.null(spatial)) spatial <- .cast_spatial_baseline(split, object$protocol$coords_crs)
   }
+  if (needs_coordinates && all(c("lon", "lat", "presence") %in% names(split$test)) &&
+      identical(split$test$presence, cv$response_validation$observations))
+    cv$response_validation$coordinates <- split$test[, c("lon", "lat"), drop = FALSE]
+  weights <- comparison$weights %||% policy$weights
+  refit_locations <- .cast_response_refit_locations(cv, comparison, object$protocol$coords_crs)
   d <- structure(list(holdout = bind(holdout), spatial_baseline = spatial,
     score_views_oof = bind(score_views),
     reliability_oof = bind(reliability), folds = folds, fold_metrics = cv$fold_metrics,
-    response_spatial_sensitivity = .cast_response_validation_summary(cv, policy$weights),
+    response_spatial_sensitivity = .cast_response_validation_summary(cv, weights, refit_locations),
+    response_refit_locations = refit_locations,
     selection_frequency = cv$selection_freq, score_offsets = cv$offsets,
     gam_concurvity = .cast_gam_response_diagnostics(object),
     comparison_support_scope = comparison$support_scope,

@@ -55,7 +55,55 @@
     selected = x$drivers %in% fit$env_vars)
 }
 
-.cast_response_validation_summary <- function(cv, weights) {
+.cast_response_refit_locations <- function(cv, comparison, coords_crs = NULL) {
+  validation <- cv$response_validation
+  if (is.null(validation) || is.null(validation$coordinates) || is.null(comparison)) return(NULL)
+  runs <- validation$runs %||% list()
+  if (length(runs) != cv$k * cv$n_repeat || any(vapply(runs, is.null, logical(1))) ||
+      !identical(isTRUE(cv$clamp), isTRUE(comparison$clamp))) return(NULL)
+  weights <- comparison$weights
+  models <- names(weights)
+  if (!length(models) || !all(models %in% dimnames(runs[[1L]]$values)[[2L]])) return(NULL)
+  scenario <- validation$scenario
+  result <- comparison$results[[scenario]]
+  if (is.null(result$raster_file) || !file.exists(result$raster_file) ||
+      !requireNamespace("sf", quietly = TRUE)) return(NULL)
+  coordinates <- validation$coordinates
+  if (!is.data.frame(coordinates) || !all(c("lon", "lat") %in% names(coordinates)) ||
+      nrow(coordinates) != dim(runs[[1L]]$values)[1L]) return(NULL)
+  raster <- terra::rast(result$raster_file)[["joint_change"]]
+  xy <- as.matrix(coordinates[, c("lon", "lat")])
+  if (!is.numeric(xy) || any(!is.finite(xy))) return(NULL)
+  if (is.null(coords_crs) && any(abs(xy[, 1L]) > 180 | abs(xy[, 2L]) > 90)) return(NULL)
+  source <- sf::st_crs(coords_crs %||% 4326)
+  target <- sf::st_crs(terra::crs(raster))
+  if (is.na(source) || is.na(target)) return(NULL)
+  if (source != target) xy <- sf::sf_project(source$wkt, target$wkt, xy, warn = FALSE)
+  reference <- terra::extract(raster, xy)[["joint_change"]]
+  fold <- do.call(cbind, lapply(runs, function(run) {
+    values <- run$values[, , "total", drop = FALSE]
+    values <- matrix(values, nrow = dim(run$values)[1L],
+      ncol = length(dimnames(run$values)[[2L]]),
+      dimnames = list(NULL, dimnames(run$values)[[2L]]))
+    as.numeric(values[, models, drop = FALSE] %*% weights)
+  }))
+  observed <- if (all(vapply(runs, function(run) !is.null(run$observed_range), logical(1))))
+    Reduce(`&`, lapply(runs, `[[`, "observed_range")) else
+    Reduce(`&`, lapply(runs, `[[`, "supported"))
+  direction <- .cast_response_sign(fold)
+  published <- .cast_response_sign(reference)
+  agreement <- rowMeans(direction == published)
+  opposite <- rowMeans(direction * published < 0)
+  data.frame(scenario = scenario, lon = coordinates$lon, lat = coordinates$lat,
+    presence = if (length(validation$observations) == nrow(coordinates)) validation$observations else NA_integer_,
+    full_change = reference, refit_mean = rowMeans(fold), refit_sd = apply(fold, 1L, stats::sd),
+    refit_agreement = agreement, refit_all_agree = agreement == 1,
+    refit_majority_oppose = opposite > .5, observed_support = observed,
+    in_common = observed & is.finite(reference) & .cast_finite_rows(fold),
+    stringsAsFactors = FALSE)
+}
+
+.cast_response_validation_summary <- function(cv, weights, reference = NULL) {
   validation <- cv$response_validation
   if (is.null(validation)) return(NULL)
   runs <- validation$runs
@@ -66,7 +114,9 @@
   models <- names(weights)
   if (!length(models) || !all(models %in% dimnames(runs[[1L]]$values)[[2L]])) return(NULL)
   common <- Reduce(`&`, lapply(runs, `[[`, "supported"))
-  scopes <- list(marginal_training_quantiles = common)
+  criterion <- if (identical(as.numeric(validation$support_probs), c(0, 1))) "observed_training_range" else
+    "marginal_training_quantiles"
+  scopes <- stats::setNames(list(common), criterion)
   if (all(vapply(runs, function(r) !is.null(r$observed_range), logical(1))))
     scopes$observed_training_range <- Reduce(`&`, lapply(runs, `[[`, "observed_range"))
   contrasts <- dimnames(runs[[1L]]$values)[[3L]]
@@ -91,6 +141,18 @@
         sum(rowSums(selected_signs > 0) == sum(selected) |
           rowSums(selected_signs < 0) == sum(selected))
       } else NA_integer_
+      reference_n <- NA_integer_
+      reference_agreement <- reference_all <- reference_oppose <- NA_real_
+      if (contrast == "total" && j == length(models)+1L &&
+          is.data.frame(reference) && nrow(reference) == length(keep)) {
+        valid <- keep & is.finite(reference$refit_agreement)
+        reference_n <- sum(valid)
+        if (reference_n) {
+          reference_agreement <- mean(reference$refit_agreement[valid])
+          reference_all <- mean(reference$refit_all_agree[valid])
+          reference_oppose <- mean(reference$refit_majority_oppose[valid])
+        }
+      }
       rows[[length(rows)+1L]] <- data.frame(scenario = validation$scenario,
         status = if (any(keep)) "descriptive_sensitivity" else "no_common_supported_locations",
         criterion = criterion,
@@ -110,8 +172,12 @@
         mean_response_max = if (nrow(y)) max(means) else NA_real_,
         mean_response_sd = if (nrow(y)) stats::sd(means) else NA_real_,
         direction_unanimous_fraction = if (nrow(y)) mean(unanimous) else NA_real_,
+        reference_n_common = reference_n,
+        reference_agreement_mean = reference_agreement,
+        reference_all_agree_fraction = reference_all,
+        reference_majority_oppose_fraction = reference_oppose,
         all_zero_fraction = if (nrow(y)) mean(rowSums(signs != 0) == 0) else NA_real_,
-        interpretation = "Common locations across all spatial fits. Selected-fit agreement counts a shared positive or negative sign in at least two fits retaining the driver. Range/quantile boxes describe marginal coverage. Small or background-only intersections limit inference.")
+        interpretation = "Common locations across all spatial fits. Reference agreement compares each spatial refit sign with the published full-data map. Selected-fit agreement counts a shared sign in at least two fits retaining the driver. Range boxes describe marginal coverage; small or background-only intersections limit inference.")
     }
   }
   do.call(rbind, rows)

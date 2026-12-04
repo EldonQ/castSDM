@@ -2,27 +2,36 @@
 "_PACKAGE"
 
 #' @section Overview:
-#' \pkg{castSDM} explains how environmental changes alter predicted habitat
-#' suitability and where those changes occur. [cast_compare()] constructs
-#' paired grouped scenarios using frozen model weights and an explicit domain.
-#' Supported summaries and paired model disagreement accompany the results.
-#' [cast_attribution()] provides optional individual-driver diagnostics.
-#' [cast_app()] supplies a local interactive workspace; [cast_explore()] and
-#' [cast_response_groups()] expose finite-change responses and descriptive
-#' environmental subgroups using saved real cases and spatial folds.
+#' \pkg{castSDM} is a general-purpose species distribution modeling toolkit
+#' focused on **counterfactual spatial effect maps**. Built on a lean,
+#' leak-free spatial validation backbone (`RF`, `MaxEnt`, `GAM`), its core
+#' workflow maps pixel-level suitability effects under real scenario contrasts
+#' or explicit predictor interventions (`do(X_j = X_j + delta)`) using
+#' [cast_effect_map()], [cast_attribution()] and [cast_compare()].
 #'
-#' The package also provides data preparation, variable selection, RF/
-#' MaxEnt/GAM fitting, nested spatial validation and raster projection. These
-#' support the central environmental-attribution workflow; selection and
-#' scenario comparisons are predictive diagnostics, not causal discovery.
-#' Presence/background outputs remain relative habitat suitability.
+#' Every spatial effect map is paired with three model-validity diagnostics on
+#' the exact same native grid:
+#' \enumerate{
+#'   \item Empirical training-support (positivity) overlap masking.
+#'   \item Within-model cross-algorithm directional agreement and paired effect SD.
+#'   \item Context sensitivity and optional 2 x 2 factorial interaction effects.
+#' }
 #'
 #' @section Quick Start:
 #' ```
-#' protocol <- cast_protocol(models = c("rf", "gam"), cv_k = 5)
-#' result <- cast_run(species_data, env_data, protocol = protocol)
-#' summary(result)
-#' plot(result)
+#' protocol <- cast_protocol(
+#'   models = c("rf", "maxent", "gam"),
+#'   select_method = "collinear_bic",
+#'   cv_k = 5, num_threads = 4
+#' )
+#' run <- cast_run(species_data, protocol = protocol)
+#' cmp <- cast_compare(run, current_raster, list(future = future_raster),
+#'                     groups = list(climate = changing_vars))
+#' eff <- cast_effect_map(run$fit_full, current_raster, drivers = "bio01",
+#'                        shift = 2.0, filename = "effect_bio01.tif")
+#' cast_plot_effect_map("effect_bio01.tif", layer = "effect_bio01",
+#'                      title = "Counterfactual +2 C effect", legend = "dHSS",
+#'                      signed = TRUE)
 #' ```
 #'
 #' @importFrom cli cli_abort cli_warn cli_inform

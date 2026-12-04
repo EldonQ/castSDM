@@ -7,7 +7,7 @@
 #' @param data A `data.frame` of environmental variables (numeric columns
 #'   only). Rows are sites, columns are variables.
 #' @param threshold Numeric. VIF threshold above which variables are removed.
-#'   Default `10`, a conventional collinearity diagnostic cutoff.
+#'   Default `5`, a generic collinearity guardrail.
 #' @param exclude Character vector of column names to exclude from screening
 #'   (e.g., coordinates, presence). Default `NULL`.
 #' @param expert_filter Character vector of variable names to remove before
@@ -36,7 +36,7 @@
 #'
 #' @export
 cast_vif <- function(data,
-                     threshold = 10,
+                     threshold = 5,
                      exclude = NULL,
                      expert_filter = NULL,
                      verbose = TRUE) {
@@ -49,7 +49,7 @@ cast_vif <- function(data,
   all_cols <- names(data)
   exclude <- exclude %||% character(0)
   num_cols <- setdiff(all_cols, exclude)
-  num_cols <- num_cols[vapply(data[num_cols], is.numeric, logical(1))]
+  num_cols <- num_cols[vapply(data[num_cols], function(x) is.numeric(x) || is.logical(x), logical(1))]
 
   # Stage 1: Expert pre-filter
   removed <- character(0)

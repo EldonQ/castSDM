@@ -123,8 +123,27 @@
   invisible(path)
 }
 
+.cast_default_compression <- local({
+  cached <- NULL
+  function() {
+    if (!is.null(cached)) return(cached)
+    opt <- getOption("castSDM.raster_compression", NULL)
+    if (is.character(opt) && length(opt) == 1L && nzchar(opt)) return(opt)
+    ok <- tryCatch({
+      r <- terra::rast(nrows = 2L, ncols = 2L, vals = 1:4)
+      f <- tempfile(fileext = ".tif")
+      on.exit(unlink(f), add = TRUE)
+      suppressWarnings(terra::writeRaster(r, f, overwrite = TRUE, datatype = "FLT4S",
+        gdal = c("COMPRESS=ZSTD", "ZSTD_LEVEL=1", "TILED=YES")))
+      file.exists(f) && file.info(f)$size > 0
+    }, error = function(e) FALSE)
+    cached <<- if (isTRUE(ok)) "ZSTD" else "LZW"
+    cached
+  }
+})
+
 .cast_raster_writer <- function(template, path, layers, datatype = "FLT4S",
-                                 compression = "LZW", overwrite = FALSE) {
+                                 compression = .cast_default_compression(), overwrite = FALSE) {
   if (file.exists(path) && !overwrite) cli::cli_abort("Raster output already exists: {.path {path}}.")
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   writer <- new.env(parent = emptyenv())
@@ -137,9 +156,11 @@
   writer$next_row <- 1L
   writer$finite <- numeric(length(layers))
   tryCatch({
+    gdal <- c(paste0("COMPRESS=", compression),
+      if (identical(compression, "ZSTD")) "ZSTD_LEVEL=1",
+      "TILED=YES", "INTERLEAVE=BAND")
     .cast_raster_write_checked(terra::writeStart(writer$raster, writer$temp, overwrite = TRUE,
-      wopt = list(datatype = datatype, gdal = c(paste0("COMPRESS=", compression),
-        "TILED=YES", "INTERLEAVE=BAND"))), path)
+      wopt = list(datatype = datatype, gdal = gdal)), path)
     writer$open <- TRUE
   }, error = function(e) {
     unlink(writer$temp)
@@ -195,7 +216,15 @@
   writer$open <- FALSE
   # Release the temporary dataset before renaming it on Windows.
   writer$raster <- NULL
-  .cast_raster_validate(writer$temp, template, layers, expected = writer$finite)
+  if (isTRUE(getOption("castSDM.validate_write_readback", FALSE))) {
+    .cast_raster_validate(writer$temp, template, layers, expected = writer$finite)
+  } else {
+    r <- .cast_raster_write_checked(terra::rast(writer$temp), writer$path)
+    if (!identical(names(r), layers) ||
+        !isTRUE(terra::compareGeom(template, r, lyrs = FALSE, stopOnError = FALSE)))
+      cli::cli_abort("Raster grid or bands do not match the output contract: {.path {writer$path}}.")
+    rm(r)
+  }
   .cast_publish_raster(writer$temp, writer$path, writer$overwrite)
   invisible(writer$path)
 }

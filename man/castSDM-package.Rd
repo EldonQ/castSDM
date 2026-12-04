@@ -4,11 +4,11 @@
 \name{castSDM-package}
 \alias{castSDM}
 \alias{castSDM-package}
-\title{castSDM: Environmental Response Maps for Species Distribution Models}
+\title{castSDM: Counterfactual Spatial Effect Maps for Species Distribution Models}
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-Auditable model-conditional comparisons of environmental scenarios using species distribution models. Paired projections compare one changing predictor group; a 2 x 2 design additionally separates two predictor groups, their joint change and interaction with fixed model weights, finite-domain checks, training-support diagnostics and paired model disagreement. Tables and bounded-memory raster processing share one contrast kernel. Random forest, MaxEnt and generalized additive model engines support variable screening, spatial cross-validation and full-data refitting. Content-verified stage caches and execution receipts support reproducible workflows. A local Shiny interface explores finite environmental changes with explicit prediction domains and extrapolation diagnostics. Contrasts describe fitted suitability responses; they do not establish real-world causal effects or occurrence probabilities.
+General-purpose species distribution modeling focused on counterfactual spatial effect maps. Given baseline and scenario or interventional environmental grids, frozen Random Forest, MaxEnt and generalized additive model ensembles estimate pixel-level suitability effects alongside empirical training-support (positivity) overlap, within-model cross-algorithm directional agreement, paired effect spread and optional 2 x 2 factorial interaction decomposition. Includes preference-ordered collinearity and BIC predictor screening, parallel nested spatial cross-validation, auto-zoomed global mapping and bounded- memory float32 ZSTD raster processing. Contrasts estimate model-implied counterfactual suitability effects conditional on the assumed predictor set and support overlap.
 }
 \seealso{
 Useful links:

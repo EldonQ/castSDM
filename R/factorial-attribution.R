@@ -63,16 +63,25 @@
     estimate = estimate, pct_of_current = if (counts[1L] > 0) 100*estimate/counts[1L] else NA_real_, row.names = NULL)
 }
 
-.cast_paired_contract <- function() data.frame(key = c("claim_level", "design", "joint", "joint_change",
-  "static", "support", "model_sd", "climate_ensemble", "not_identified"), value = c(
-  "model_conditional_scenario_projection", "paired: current and future; one changing group",
-  "Future suitability (joint is the saved layer alias shared with factorial comparisons)",
-  "future - current within each model, then frozen-weight average",
-  "All predictors outside the declared changing group retain their current values",
-  "Raw-input training marginal range; common supported subset across scenarios separately recorded",
-  "SD across active algorithms after paired changes; not GCM spread or a confidence interval",
-  "When climate inputs are a GCM mean, outputs are predictions at mean climate, not mean member predictions",
-  "Not identified: ecological causal effects, absolute occurrence probability, dispersal or realised occupancy"))
+.cast_paired_contract <- function(support_probs = c(0, 1)) data.frame(
+  key = c("claim_level", "design", "joint", "joint_change", "static", "support",
+    "model_robustness", "training_robustness", "selection_dependence", "model_sd",
+    "climate_ensemble", "not_identified"),
+  value = c(
+    "model_conditional_scenario_projection", "paired: current and future; one changing group",
+    "Future suitability (joint is the saved layer alias shared with factorial comparisons)",
+    "future - current within each model, then frozen-weight average",
+    "All predictors outside the declared changing group retain their current values",
+    if (is.null(support_probs)) "Support not assessed" else
+      if (identical(support_probs, c(0, 1))) "Observed training marginal range; common supported subset across scenarios separately recorded" else
+        "Central training marginal-quantile envelope; common supported subset across scenarios separately recorded",
+    "Paired sign agreement and cross-model SD show where algorithms respond consistently; they are not sampling confidence intervals",
+    "Existing spatial training refits evaluate the same scenario at fixed external locations and compare their signs with the published map; no extra learner or hold-out labels are used",
+    "Contrasts are conditional on the selected predictor set; a different generic screen can change effect direction or magnitude",
+    "SD across active algorithms after paired changes; not GCM spread or a confidence interval",
+    "When climate inputs are a GCM mean, outputs are predictions at mean climate, not mean member predictions",
+    "Not identified: ecological causal effects, absolute occurrence probability, dispersal or realised occupancy"),
+  stringsAsFactors = FALSE)
 
 .cast_factorial_contract <- function() {
   data.frame(key = c("claim_level", "design", .cast_factorial_names(), "support", "model_sd", "surface_sd", "not_identified"),
@@ -179,7 +188,8 @@ cast_factorial_attribution <- function(current, joint, climate, lulc,
     starts <- seq.int(1L, terra::nrow(ref), by = rows)
     filename <- filename %||% tempfile("cast_factorial_", fileext = ".tif")
     layers <- c(names(inputs), .cast_factorial_names(), if (has_sd) paste0("surface_sd_", .cast_factorial_names()))
-    writer <- .cast_raster_writer(ref, filename, layers, datatype = "FLT8S", compression = compression, overwrite = overwrite)
+    writer <- .cast_raster_writer(ref, filename, layers,
+      datatype = getOption("castSDM.raster_datatype", "FLT4S"), compression = compression, overwrite = overwrite)
     on.exit(.cast_writer_abort(writer), add = TRUE)
   } else {
     one <- function(x) {

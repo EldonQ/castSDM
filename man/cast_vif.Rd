@@ -6,7 +6,7 @@
 \usage{
 cast_vif(
   data,
-  threshold = 10,
+  threshold = 5,
   exclude = NULL,
   expert_filter = NULL,
   verbose = TRUE
@@ -17,7 +17,7 @@ cast_vif(
 only). Rows are sites, columns are variables.}
 
 \item{threshold}{Numeric. VIF threshold above which variables are removed.
-Default \code{10}, a conventional collinearity diagnostic cutoff.}
+Default \code{5}, a generic collinearity guardrail.}
 
 \item{exclude}{Character vector of column names to exclude from screening
 (e.g., coordinates, presence). Default \code{NULL}.}

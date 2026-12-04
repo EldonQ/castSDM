@@ -20,7 +20,7 @@ local({
   runtime <- case_runtime_setup(root, packages = c("castSDM", "terra", "sf", "data.table",
     "digest", "filelock", "blockCV", "FNN",
     if (!design_only) c("ranger", "maxnet", "mgcv", "iml", "pROC", "ggplot2", "patchwork", "scales", "ragg")),
-    minimum_cast = "0.49.0")
+    minimum_cast = "0.50.0")
   for (file in c("01_config.R", "prepare_data.R", "data_adapter.R", "inventory.R",
                  "scenario_case.R", "02_pipeline.R", "03_figures.R"))
     sys.source(file.path(root, file), envir = environment(), keep.source = FALSE)
@@ -30,14 +30,20 @@ local({
   if (is.null(cfg)) stop("No input configuration for ", taxon, "; use cast_workflow() to specify its records and data.")
   message("Selected case: ", taxon, " [", selection$source, "]")
   message("Occurrence file: ", cfg$occurrence_file)
-  message("Input: ", cfg$input_type, "; domain: ", cfg$domain_mode, "; current product: ", cfg$current_lulc_product)
+  message("Input: ", cfg$input_type, "; domain: ", cfg$domain_mode,
+    if (is.null(cfg$layer_manifest)) paste0("; current product: ", cfg$current_lulc_product) else "; explicit layer manifest")
   message("Declared settings: thinning=", cfg$occurrence_thin_km, " km; backgrounds=",
     cfg$bg_n %||% "derived from input locations",
-    "; coverage>=", cfg$predictor_min_coverage, "; VIF<=", cfg$protocol$select_vif_threshold,
+    "; coverage>=", cfg$predictor_min_coverage, "; selection=", cfg$protocol$select_method,
+    if (cfg$protocol$select_method %in% c("collinear", "collinear_bic"))
+      paste0(" (|r|<=", cfg$protocol$select_cor_threshold, ", VIF<=", cfg$protocol$select_vif_threshold, ")")
+    else if (cfg$protocol$select_method == "vif")
+      paste0(" (<=", cfg$protocol$select_vif_threshold, ")"),
     "; spatial CV=", cfg$protocol$cv_k, " (", cfg$protocol$block_method,
     "); models=", paste(cfg$protocol$models, collapse=","))
   message("Species training cache: ", cfg$cache_root)
-  case_inventory_ensure(root, cfg$nsdm_data_root, include_future = !design_only)
+  if (is.null(cfg$layer_manifest)) case_inventory_ensure(root, cfg$nsdm_data_root, include_future = !design_only) else
+    case_manifest_inventory(cfg, include_future = !design_only)
   cfg$runtime <- runtime
   cfg$runtime$script_hashes <- tools::md5sum(list.files(root, pattern = "\\.R$", full.names = TRUE))
   for (path in c(cfg$occurrence_file, cfg$nsdm_pool_csv, if (!design_only) cfg$future_layers_csv))

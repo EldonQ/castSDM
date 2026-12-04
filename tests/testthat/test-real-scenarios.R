@@ -22,12 +22,29 @@ test_that("actual raster and table contrasts agree and resume without recomputat
       filename = file.path(output, "responses.tif"))
     values <- as.data.frame(terra::values(terra::rast(mapped$raster_file)))
     for (name in names(tabular$data)) expect_equal(values[[name]][valid],
-      tabular$data[[name]], tolerance = 1e-12)
+      tabular$data[[name]], tolerance = 2^(-22))
     projected <- as.data.frame(terra::values(terra::rast(raster$results$actual$raster_file)))
-    expect_equal(projected$joint_change[valid], tabular$data$total_change, tolerance = 1e-12)
+    expect_equal(projected$joint_change[valid], tabular$data$total_change, tolerance = 2^(-22))
     expect_equal(tabular$data$total_change, tabular$data$future-tabular$data$current,
       tolerance = 1e-12)
   }
+})
+
+test_that("observed range is the default support policy and central tails remain explicit", {
+  fit <- real_fit(); grids <- real_grids(); x <- real_case()
+  w <- setNames(rep(1/length(fit$models), length(fit$models)), names(fit$models))
+  default <- cast_compare(fit, grids$current, list(actual = grids$future),
+    groups = list(climate = x$variables), weights = w,
+    output_dir = tempfile("real_support_default_"), verbose = FALSE)
+  expect_identical(default$support_probs, c(0, 1))
+  expect_setequal(unique(default$support_scope$criterion), "observed_training_range")
+  expect_true(all(c("model_robustness", "training_robustness", "selection_dependence") %in%
+    default$contract$key))
+  central <- cast_compare(fit, grids$current, list(actual = grids$future),
+    groups = list(climate = x$variables), weights = w, support_probs = c(.01, .99),
+    output_dir = tempfile("real_support_central_"), verbose = FALSE)
+  expect_setequal(unique(central$support_scope$criterion),
+    c("marginal_training_quantiles", "observed_training_range"))
 })
 
 test_that("tiled predictions use the same explicit raw clamp", {

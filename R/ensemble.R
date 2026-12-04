@@ -580,7 +580,8 @@ cast_ensemble <- function(fit, cv, new_data,
 #'   ))
 #' }
 #'
-#' @export
+#' @keywords internal
+#' @noRd
 cast_ensemble_by <- function(fit, cv, new_data, groups, ...) {
   if (!is.list(groups) || !length(groups) || is.null(names(groups)) ||
       any(!nzchar(names(groups))) || anyDuplicated(names(groups))) {
@@ -690,7 +691,8 @@ cast_ensemble_by <- function(fit, cv, new_data, groups, ...) {
 #'
 #' @seealso [cast_ensemble()], [cast_ensemble_by()]
 #'
-#' @export
+#' @keywords internal
+#' @noRd
 cast_ensemble_importance <- function(fit, cv, new_data,
                                      models = NULL, method = "weighted",
                                      min_score = 0.5, decay = 1,

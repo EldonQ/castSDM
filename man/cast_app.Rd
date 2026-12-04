@@ -42,8 +42,9 @@ A configured workflow can be submitted manually to an isolated background
 R process. Opening the app never starts model fitting.
 }
 \details{
-Shiny, bslib, leaflet and callr are optional interface dependencies.
-Background jobs receive paths/settings and pin the calling installation.
+Shiny, bslib, leaflet and callr are required only for the interactive
+app; modeling and raster maps do not load them. Background jobs receive
+paths/settings and pin the calling installation.
 Map previews are downsampled; point queries use native-grid results.
 Model responses, descriptive groups and model disagreement do not identify
 ecological causal effects, CATE, probability changes or sampling intervals.

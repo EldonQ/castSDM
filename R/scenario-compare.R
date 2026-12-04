@@ -160,6 +160,8 @@
     }
     return(p)
   }
+  # Keep the small 3-band internal baseline cache in double precision so reused
+  # counterfactual contrasts preserve exact zero differences on unchanged rows.
   writer <- .cast_raster_writer(current, path, names(weights), datatype = "FLT8S", overwrite = TRUE)
   on.exit(.cast_writer_abort(writer), add = TRUE)
   rows <- max(1L, as.integer(block_size/terra::ncol(current)))
@@ -290,7 +292,8 @@
 
 .cast_compare_one <- function(fit, plan, scenario, weights, threshold, bounds, clamp,
                               baseline, domain, block_size, filename = NULL,
-                              common_support = NULL, thresholds = numeric(), blocks = NULL, progress = NULL, gam_current = NULL) {
+                              common_support = NULL, thresholds = numeric(), blocks = NULL, progress = NULL, gam_current = NULL,
+                              range_support = FALSE) {
   current <- plan$current; future <- plan$future[[scenario]]
   shared_static <- plan$raster && .cast_shared_raster_layers(current, future, plan$static)
   changing <- setdiff(plan$vars, plan$static)
@@ -327,7 +330,8 @@
     base_r <- terra::rast(baseline)
     domain_r <- if (is.character(domain)) terra::rast(domain) else plan$mask
     support_r <- if (is.character(common_support)) terra::rast(common_support) else NULL
-    writer <- .cast_raster_writer(current, filename, layers, datatype = "FLT8S", overwrite = TRUE)
+    datatype <- getOption("castSDM.raster_datatype", "FLT4S")
+    writer <- .cast_raster_writer(current, filename, layers, datatype = datatype, overwrite = TRUE)
     on.exit(.cast_writer_abort(writer), add = TRUE)
     rows <- max(1L, as.integer(block_size/terra::ncol(current)))
     starts <- seq.int(1L, terra::nrow(current), by = rows)
@@ -368,7 +372,8 @@
           .cast_gam_current_read(gam_current, first, count, positions[keep]))
         support <- if (!is.null(bounds)) timed("support_diagnostics", {
           quantile <- .cast_compare_support(aa, bb, bounds, changing, plan$static, shared_static)
-          observed <- .cast_compare_support(aa, bb, range_bounds, changing, plan$static, shared_static)
+          observed <- if (range_support) quantile else
+            .cast_compare_support(aa, bb, range_bounds, changing, plan$static, shared_static)
           scope_counts <- scope_counts + quantile$counts
           range_counts <- range_counts + observed$counts
           scope_n <- scope_n + nrow(aa)
@@ -401,11 +406,16 @@
   }
   if (plan$raster) timed("write", .cast_writer_finish(writer))
   list(design = plan$design, model_summary = .cast_model_response_summary(model_sums, weights),
-    support_scope = if (!is.null(bounds)) data.frame(
-    scope = rep(names(scope_counts), 2L), n_valid = scope_n,
-    n_supported = unname(c(scope_counts, range_counts)),
-    share = if (scope_n) unname(c(scope_counts, range_counts))/scope_n else NA_real_,
-    criterion = rep(c("marginal_training_quantiles", "observed_training_range"), each = length(scope_counts))),
+    support_scope = if (!is.null(bounds)) {
+      if (range_support) data.frame(scope = names(scope_counts), n_valid = scope_n,
+        n_supported = unname(scope_counts),
+        share = if (scope_n) unname(scope_counts)/scope_n else NA_real_,
+        criterion = "observed_training_range") else
+        data.frame(scope = rep(names(scope_counts), 2L), n_valid = scope_n,
+          n_supported = unname(c(scope_counts, range_counts)),
+          share = if (scope_n) unname(c(scope_counts, range_counts))/scope_n else NA_real_,
+          criterion = rep(c("marginal_training_quantiles", "observed_training_range"), each = length(scope_counts)))
+    },
     summary = .cast_factorial_summary(acc, !is.null(bounds)),
     binary = if (!is.null(threshold)) .cast_factorial_binary(acc$binary, acc$n_binary),
     binary_supported = if (!is.null(threshold) && !is.null(bounds))
@@ -443,7 +453,8 @@
   .cast_assert_compare_sources(plan)
   value <- .cast_compare_one(job$fit, plan, job$scenario, job$weights,
     job$threshold, job$bounds, job$clamp, job$baseline, job$domain,
-    job$block_size, job$file, job$common_support, job$thresholds, job$blocks, job$progress, job$gam_current)
+    job$block_size, job$file, job$common_support, job$thresholds, job$blocks, job$progress, job$gam_current,
+    job$range_support)
   .cast_cache_write(value, job$receipt, job$key, if (plan$raster) job$file else character())
   .cast_compare_progress(job$progress, job$scenario, "completed")
   list(value = value, elapsed = as.numeric(difftime(Sys.time(), start, units = "secs")),
@@ -556,7 +567,8 @@
 #'   `summary(x, thresholds = ...)` also supports other thresholds by reading
 #'   saved predictions. Counts use `>=` and report their domain denominators.
 #' @param mask Optional aligned raster mask, or numeric/logical table-row mask.
-#' @param support_probs Training marginal quantiles, default `c(.01, .99)`.
+#' @param support_probs Training marginal probabilities, default `c(0, 1)`
+#'   for the observed range. Use `c(.01, .99)` for the stricter central envelope.
 #'   `NULL` disables support. Missing training references give unassessed support.
 #' @param clamp Apply the same training-range clamp to every model. Support is
 #'   assessed on original inputs. Default `FALSE` unless inherited from a result.
@@ -593,7 +605,7 @@
 #'   raster artifacts; aliases are recorded without duplicate worker timings.
 #' @export
 cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL,
-    threshold = NULL, mask = NULL, support_probs = c(.01, .99), clamp = FALSE,
+    threshold = NULL, mask = NULL, support_probs = c(0, 1), clamp = FALSE,
     domain = c("common", "scenario"), output_dir = NULL, resources = list(),
     resume = TRUE, overwrite = FALSE, verbose = TRUE, thresholds = NULL) {
   if (!is.environment(getOption("castSDM.fit_identity_cache"))) {
@@ -660,8 +672,8 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     lock <- .cast_lock(file.path(output_dir, ".comparison.lock"))
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  block_size <- max(1L, as.integer(min(1000000, budget$worker_memory_mb*1e6/
-    (8 * (4*length(plan$vars) + 16*length(weights) + 32) * 4))))
+  block_size <- max(1L, as.integer(min(2000000, budget$worker_memory_mb*1e6/
+    (8 * (4*length(plan$vars) + 16*length(weights) + 32)))))
   if (!length(unlist(plan$groups))) cli::cli_inform("No fitted predictor changes in these scenarios: paired predictions will be identical. This is model non-response, not evidence of no ecological effect.")
   if (verbose) cli::cli_inform("Compare {length(plan$future)} future{?s}; groups {.val {names(groups)}}; {length(weights)} active models; {length(plan$static)} static predictors; {domain} domain.")
   cluster <- NULL
@@ -769,7 +781,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
         common_support = common$support, thresholds = thresholds,
         block_size = block_size, file = file,
         key = key, receipt = receipt, threads = budget$threads, scratch_dir = budget$scratch_dir,
-        blocks = blocks, gam_current = gam_current,
+        blocks = blocks, gam_current = gam_current, range_support = identical(support_probs, c(0, 1)),
         progress = if (!is.null(output_dir)) file.path(output_dir, "progress", paste0(scenario, ".rds")),
         failure = if (!is.null(output_dir)) file.path(output_dir, "failures", paste0(scenario, ".rds")))
       next
@@ -883,10 +895,19 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     static = plan$static, weights = weights, threshold = threshold, threshold_source = threshold_source,
     domain = domain, support_probs = support_probs, support_assessed = !is.null(bounds),
     resources = budget, events = do.call(rbind, events),
-    contract = if (identical(plan$design, "paired")) .cast_paired_contract() else .cast_factorial_contract(), output_dir = output_dir,
+    contract = if (identical(plan$design, "paired")) .cast_paired_contract(support_probs) else .cast_factorial_contract(), output_dir = output_dir,
     provenance = list(schema = "cast_comparison/2", model = fit_key, current = current_key,
       future = future_keys, mask = mask_key, session = utils::capture.output(utils::sessionInfo()))),
     class = "cast_comparison")
+  n_changing <- length(result$changing_predictors)
+  if (verbose && n_changing > 0L && length(plan$static) > 5L * n_changing &&
+      is.data.frame(result$summary) && nrow(result$summary) &&
+      max(result$summary$mean_abs, na.rm = TRUE) < 0.005) {
+    cli::cli_inform(c(
+      "!" = "Near-zero counterfactual effect (max mean |delta| = {signif(max(result$summary$mean_abs, na.rm = TRUE), 3)}): only {n_changing}/{n_changing + length(plan$static)} fitted predictors change across scenarios.",
+      i = "When many static proxies dilute changing drivers, consider {.code select_method = \"collinear_bic\"} or supplying {.arg select_preference} for target scenario predictors."
+    ))
+  }
   if (!is.null(output_dir)) {
     tables <- file.path(output_dir, "tables"); dir.create(tables, showWarnings = FALSE)
     for (field in c("summary", "model_summary", "binary", "binary_supported", "summary_common_support",

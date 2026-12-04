@@ -337,7 +337,8 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
                    sprintf("support_%s", drivers))
   if (is.null(filename)) filename <- tempfile("cast_effect_", fileext = ".tif")
   if (!overwrite && file.exists(filename)) cli::cli_abort("Effect-map output already exists; choose a new filename or overwrite = TRUE.")
-  writer <- .cast_raster_writer(current_stack, filename, layer_names, datatype = "FLT8S", overwrite = overwrite)
+  writer <- .cast_raster_writer(current_stack, filename, layer_names,
+    datatype = getOption("castSDM.raster_datatype", "FLT4S"), overwrite = overwrite)
   on.exit(.cast_writer_abort(writer), add = TRUE)
   sum_signed <- sum_abs <- stats::setNames(rep(0, length(drivers)), drivers)
   n_supported <- stats::setNames(rep(0, length(drivers)), drivers)

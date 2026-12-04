@@ -30,7 +30,7 @@ test_that("real spatial folds retain all OOF locations and report every candidat
   # Refit the first actual spatial fold independently to check row order,
   # selection, training-only range bounds, and full future-variable changes.
   train <- data[x$fold[at] != 1L, ]
-  screen <- cast_select(train, verbose = FALSE)
+  screen <- cast_select(train, method = "vif", verbose = FALSE)
   fit <- cast_fit(train, screen = screen, models = "rf",
     rf_ntree = x$fit_settings$rf_ntree, seed = x$fit_settings$seed+101L,
     num_threads = 1L, verbose = FALSE)
@@ -47,6 +47,27 @@ test_that("real spatial folds retain all OOF locations and report every candidat
     expect_equal(as.numeric(first$values[, "rf", paste0("only:", v)]), direct$data[[paste0("effect_", v)]])
   incomplete <- result; incomplete$response_validation$runs[1L] <- list(NULL)
   expect_equal(castSDM:::.cast_response_validation_summary(incomplete,c(rf=1))$status, "incomplete_spatial_fits")
+  skip_if_not_installed("terra")
+  skip_if_not_installed("sf")
+  comparison <- cast_compare(fit, real_grids()$current,
+    stats::setNames(list(real_grids()$future), result$response_validation$scenario),
+    groups = list(climate = fit$env_vars), weights = c(rf = 1), clamp = TRUE, verbose = FALSE)
+  result$response_validation$coordinates <- x$data[held, c("lon", "lat"), drop = FALSE]
+  locations <- castSDM:::.cast_response_refit_locations(result, comparison, x$crs)
+  expect_equal(nrow(locations), sum(held))
+  expect_true(all(c("full_change", "refit_agreement", "refit_all_agree", "in_common") %in% names(locations)))
+  signs <- function(z) ifelse(abs(z) <= 1e-12, 0, sign(z))
+  directions <- do.call(cbind, lapply(result$response_validation$runs,
+    function(fold) signs(fold$values[, "rf", "total"])))
+  expect_equal(locations$refit_majority_oppose, rowSums(directions * signs(locations$full_change) < 0) > 2)
+  supported <- castSDM:::.cast_response_validation_summary(result, c(rf = 1), locations)
+  total <- supported[supported$contrast == "total" & supported$model == "ensemble" &
+    supported$criterion == "observed_training_range", , drop = FALSE]
+  expect_equal(total$reference_n_common, sum(locations$in_common))
+  if (any(locations$in_common)) {
+    expect_equal(total$reference_agreement_mean, mean(locations$refit_agreement[locations$in_common]))
+    expect_equal(total$reference_majority_oppose_fraction, mean(locations$refit_majority_oppose[locations$in_common]))
+  }
   for (v in x$variables) expect_equal(result$selection_freq$freq[
     result$selection_freq$variable == v], mean(vapply(result$selections,
       function(selected) v %in% selected, logical(1))))

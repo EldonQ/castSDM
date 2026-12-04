@@ -31,6 +31,7 @@
   }
   dir.create(directory, recursive = TRUE, showWarnings = FALSE)
   paths <- file.path(directory, paste0("rows_", starts, ".rds"))
+  nonempty <- rep(TRUE, length(starts))
   old_context <- options(castSDM.read_context = "prepare current environmental blocks")
   on.exit(options(old_context), add = TRUE)
   for (i in seq_along(starts)) {
@@ -39,21 +40,30 @@
     if (is.null(.cast_cache_read(paths[i], block_key))) {
       active <- .cast_mask_rows(plan$mask, first, count, count*terra::ncol(plan$current))
       indices <- which(active)
-      values <- as.data.frame(stats::setNames(rep(list(numeric()), length(plan$vars)), plan$vars))
-      if (length(indices)) {
+      if (!length(indices)) {
+        nonempty[i] <- FALSE
+        if (file.exists(paths[i])) unlink(paths[i])
+      } else {
         values <- .cast_raster_cells(plan$current, first, count, indices)
         finite <- .cast_finite_rows(values)
         indices <- indices[finite]; values <- values[finite, , drop = FALSE]
+        if (!length(indices)) {
+          nonempty[i] <- FALSE
+          if (file.exists(paths[i])) unlink(paths[i])
+        } else {
+          .cast_write_current_block(list(indices = indices, values = values), paths[i], block_key)
+        }
       }
-      .cast_write_current_block(list(indices = indices, values = values), paths[i], block_key)
     }
     if (verbose && (i == 1L || i %% 10L == 0L || i == length(starts)))
       cli::cli_inform("Current environmental blocks: {i}/{length(starts)} ready; reused across all scenarios.")
   }
+  saved_paths <- ifelse(nonempty, basename(paths), NA_character_)
+  active_files <- paths[nonempty]
   value <- list(directory = directory, key = key, rows = rows, starts = starts,
-    paths = basename(paths), variables = plan$vars)
-  .cast_cache_write(value, receipt, key, paths)
-  stale <- setdiff(list.files(directory, pattern = "^rows_[0-9]+[.]rds$", full.names = TRUE), paths)
+    paths = saved_paths, variables = plan$vars)
+  .cast_cache_write(value, receipt, key, active_files)
+  stale <- setdiff(list.files(directory, pattern = "^rows_[0-9]+[.]rds$", full.names = TRUE), active_files)
   if (length(stale)) unlink(stale)
   attr(value, "cache_hit") <- FALSE
   value
@@ -72,6 +82,10 @@
   }
   i <- match(first, blocks$starts)
   if (is.na(i)) cli::cli_abort("Current environmental block layout does not match the scenario layout.")
+  if (is.na(blocks$paths[i])) {
+    return(list(indices = integer(0),
+      values = as.data.frame(stats::setNames(rep(list(numeric()), length(blocks$variables)), blocks$variables))))
+  }
   path <- file.path(blocks$directory, blocks$paths[i])
   value <- .cast_cache_read(path, .cast_digest(list(blocks$key, first, count)))
   if (is.null(value) || !identical(names(value$values), blocks$variables) ||

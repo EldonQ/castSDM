@@ -333,7 +333,7 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     checkpoint_dir <- file.path(dirname(filename), paste0(".", basename(filename), ".blocks_", substr(key, 1L, 12L)))
     dir.create(checkpoint_dir, recursive = TRUE, showWarnings = FALSE)
     writer <- .cast_raster_writer(current, filename, layer_names,
-      datatype = "FLT8S", overwrite = overwrite)
+      datatype = getOption("castSDM.raster_datatype", "FLT4S"), overwrite = overwrite)
     on.exit(.cast_writer_abort(writer), add = TRUE)
     n <- terra::ncell(current)
     blocks <- prepared$blocks

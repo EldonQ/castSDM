@@ -6,6 +6,22 @@ case_pool_metadata <- function(cfg, vars) {
   pool[hit, , drop = FALSE]
 }
 case_scenarios <- function(cfg, selected, current, out_dir) {
+  if (!is.null(cfg$layer_manifest)) {
+    table <- case_inventory_read_future(cfg)
+    table$family <- "environment"
+    table$climate_model <- table$ssp <- table$period <- NA_character_
+    table$climate_year <- table$baseline_period <- NA_character_
+    table$source <- "declared_replacement"
+    table$used_by_model <- table$layer %in% selected
+    path <- file.path(out_dir, "scenario_table.csv")
+    utils::write.csv(table, path, row.names = FALSE)
+    future <- nsdm_build_scenario_stacks(current, selected, path)
+    report <- cfg$report_scenario %||% utils::tail(names(future), 1L)
+    if (length(report) != 1L || !report %in% names(future))
+      stop("report_scenario must name a scenario in the layer manifest.")
+    return(list(future = future, groups = list(environment = selected[selected %in% table$layer]),
+      report = report, table = table))
+  }
   meta <- case_pool_metadata(cfg, selected)
   groups <- list(climate = selected[meta$future_policy == "climate"])
   mapping <- meta[meta$future_policy == "climate", , drop = FALSE]

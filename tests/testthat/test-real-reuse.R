@@ -89,8 +89,12 @@ test_that("comparison producers hand real blocks, GAM terms and predictions to e
   direct <- cast_attribution(fit, g$current, g$future,
     drivers = fit$env_vars, weights = weights, clamp = TRUE,
     filename = file.path(root, "direct.tif"), verbose = FALSE)
-  expect_equal(terra::values(terra::rast(reused$raster_file)),
-    terra::values(terra::rast(direct$raster_file)), tolerance = 1e-12)
+  # Scenario rasters use IEEE float32 (FLT4S); verify absolute agreement within float32 precision.
+  a_val <- terra::values(terra::rast(reused$raster_file))
+  b_val <- terra::values(terra::rast(direct$raster_file))
+  expect_identical(dim(a_val), dim(b_val))
+  expect_identical(is.na(a_val), is.na(b_val))
+  expect_true(max(abs(a_val - b_val), na.rm = TRUE) <= 2^(-22))
   expect_null(castSDM:::.cast_compare_reuse(fit, g$future, g$current, comparison, weights, TRUE))
   receipt <- sub("[.]tif$", ".rds", prepared$prediction)
   envelope <- readRDS(receipt)
@@ -119,7 +123,7 @@ test_that("ordered parallel baseline blocks preserve all real native predictions
       file.path(root, paste0(name, ".tif")), blocks, gam, pool)
   }
   serial <- run("serial", NULL); concurrent <- run("parallel", cluster)
-  expect_equal(terra::values(terra::rast(serial)), terra::values(terra::rast(concurrent)), tolerance = 1e-12)
+  expect_equal(terra::values(terra::rast(serial)), terra::values(terra::rast(concurrent)), tolerance = 2^(-22))
   expect_true(all(unlist(parallel::clusterCall(cluster, function()
     !exists(".cast_baseline_state", envir = .GlobalEnv, inherits = FALSE)))))
 })

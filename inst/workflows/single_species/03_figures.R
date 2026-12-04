@@ -28,7 +28,7 @@ case_figures <- function(comparison, out_dir, scenario, result = NULL, cfg = NUL
   figures <- castSDM::cast_figures(result, comparison,
     output_dir = file.path(out_dir, "figures"), scenario = scenario,
     current = current, future = future, attribution = attribution,
-    basemap = "china", include = include, render_only = render_only,
+    basemap = cfg$basemap %||% (if (is.null(cfg$layer_manifest)) "china" else "world"), include = include, render_only = render_only,
     prepare_only = prepare_only,
     response_method = cfg$figure_response_method %||% "ale",
     response_grid = cfg$figure_response_grid %||% 50L,

@@ -7,7 +7,7 @@
 cast_cv(
   data,
   screen = NULL,
-  select_method = "vif",
+  select_method = "collinear",
   select_args = list(),
   k = 5L,
   models = c("rf"),

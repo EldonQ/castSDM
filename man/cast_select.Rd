@@ -2,19 +2,22 @@
 % Please edit documentation in R/var-select.R
 \name{cast_select}
 \alias{cast_select}
-\title{Select Environmental Variables by VIF}
+\title{Select Environmental Predictors}
 \usage{
 cast_select(
   data,
   response = "presence",
-  method = c("vif", "full"),
+  method = c("collinear", "collinear_bic", "vif", "bic", "full"),
   seed = NULL,
   verbose = TRUE,
   env_vars = NULL,
   roles = NULL,
   var_id = NULL,
   category = NULL,
-  vif_threshold = 10
+  vif_threshold = 5,
+  cor_threshold = 0.7,
+  preference_order = NULL,
+  min_signal = TRUE
 )
 }
 \arguments{
@@ -22,9 +25,23 @@ cast_select(
 
 \item{response}{Binary response name, default \code{"presence"}.}
 
-\item{method}{\code{"vif"} (default) or \code{"full"} (all eligible predictors).}
+\item{method}{Screening strategy:
+\itemize{
+\item \code{"collinear"} (default): ranks predictors by univariate binomial BIC
+(linear + quadratic terms, optionally placing \code{preference_order} first),
+drops zero-signal variables worse than the null BIC (\code{min_signal = TRUE}),
+prunes pairwise \verb{|r| > cor_threshold} in preference order, then prunes
+residual \code{VIF > vif_threshold} removing the lowest-preference collinear
+variable first (Dormann et al. 2013; Benito 2024).
+\item \code{"collinear_bic"}: runs \code{"collinear"} decorrelation first, followed by a
+forward pass of conditional binomial BIC in preference order for compact,
+low-concurvity models on high-dimensional predictor pools.
+\item \code{"vif"}: conventional unsupervised iterative VIF elimination.
+\item \code{"bic"}: forward conditional binomial BIC without prior decorrelation.
+\item \code{"full"}: retain all eligible varying numeric predictors.
+}}
 
-\item{seed}{Optional seed for interface consistency; VIF is deterministic.}
+\item{seed}{Optional seed for interface consistency; screening is deterministic.}
 
 \item{verbose}{Print the screening result.}
 
@@ -35,21 +52,39 @@ identifier, nominal or cyclic. Identifiers and unencoded codes are excluded.}
 
 \item{var_id, category}{Optional aligned character metadata, recorded only.}
 
-\item{vif_threshold}{Maximum retained VIF, default \code{10}.}
+\item{vif_threshold}{Maximum retained VIF, default \code{5}.}
+
+\item{cor_threshold}{Maximum pairwise Pearson \verb{|r|} for \code{"collinear"} and
+\code{"collinear_bic"}, default \code{0.7} (Dormann et al. 2013).}
+
+\item{preference_order}{Optional character vector of predictor names to
+prioritise when breaking collinearity ties in \code{"collinear"} / \code{"collinear_bic"}.
+All retained predictors still strictly satisfy \verb{|r| <= cor_threshold} and
+\code{VIF <= vif_threshold}. Default \code{NULL} (pure data-driven univariate ranking).}
+
+\item{min_signal}{Logical. For \code{"collinear"} / \code{"collinear_bic"}, drop
+predictors whose univariate linear+quadratic binomial BIC does not improve
+over the intercept-only null model. Default \code{TRUE}.}
 }
 \value{
-A \code{cast_select} with qualification reasons, initial/final VIF and
-the elimination log. No measurements are imputed.
+A \code{cast_select} with qualification reasons, initial/final VIF,
+univariate/conditional BIC scores (where applicable), and diagnostics.
+No measurements are imputed.
 }
 \description{
-Iteratively removes the highest-VIF predictor until all retained VIFs
-meet the declared threshold. Repeated within each spatial training fold.
-No response ranking, predictor-count target or category quota is used.
+General-purpose, training-fold predictor screening for species distribution
+models. Supports preference-ordered correlation + VIF pruning (\code{"collinear"}),
+two-stage decorrelation + conditional BIC (\code{"collinear_bic"}), conventional
+iterative VIF (\code{"vif"}), forward conditional BIC (\code{"bic"}), or retaining all
+eligible predictors (\code{"full"}). No species-specific rules or fixed variable
+counts are assumed.
 }
-\details{
-VIF measures linear redundancy, not ecological importance or
-causality. Variables may substitute; inspect spatial-fold inclusion and
-fitted responses. The threshold is not a prescribed predictor count.
+\references{
+Dormann, C. F. et al. (2013). Collinearity: a review of methods to deal with
+it and a simulation study evaluating their performance. \emph{Ecography}, 36(1), 27-46.
+
+Benito, B. M. (2024). collinear: Seamless Multicollinearity Management.
+R package.
 }
 \seealso{
 \code{\link[=cast_vif]{cast_vif()}}, \code{\link[=cast_cv]{cast_cv()}}

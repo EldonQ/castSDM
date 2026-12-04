@@ -1,5 +1,11 @@
 # Control-plane settings only: no occurrence records or environmental values
 # are generated or altered by these selection/failure regressions.
+test_that("generic screening defaults are explicit and taxon-independent", {
+  expect_identical(cast_protocol()$select_vif_threshold, 5)
+  expect_identical(formals(cast_select)$vif_threshold, 5)
+  expect_identical(formals(cast_vif)$threshold, 5)
+})
+
 test_that("an unconfigured entry never silently chooses a species", {
   root <- tempfile("unconfigured-workflow-"); dir.create(root)
   old <- Sys.getenv("CAST_SPECIES",unset=NA_character_)

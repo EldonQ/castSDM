@@ -2,7 +2,7 @@
 % Please edit documentation in R/workflow.R
 \name{cast_workflow}
 \alias{cast_workflow}
-\title{Initialise, Check or Run the CHELSA Workflow}
+\title{Initialise, Check or Run an Environmental Scenario Workflow}
 \usage{
 cast_workflow(
   path,
@@ -17,7 +17,8 @@ cast_workflow(
 \arguments{
 \item{path}{Writable workflow workspace, separate from the environmental library.}
 
-\item{data_dir}{Environmental library containing \code{covariates/reg} and \code{mask_china.tif}.}
+\item{data_dir}{Directory used to resolve relative raster paths. For the
+original bundled case it is the root of that case's environmental library.}
 
 \item{occurrence_file}{Real occurrence CSV/PSV file supported by the data adapter.}
 
@@ -25,8 +26,7 @@ cast_workflow(
 from a filename or a previous case. Input format and domain are separate
 settings and are never inferred from the taxon name.}
 
-\item{settings}{Named list: \code{domain} (\code{national} or
-\code{custom_mask}), \code{domain_mask} (path to an aligned study-domain raster;
+\item{settings}{Named list: \code{domain} (\code{national} or \code{custom_mask}), \code{domain_mask} (path to an aligned study-domain raster;
 positive cells are active),
 \code{input_type} (\code{gbif} or \code{nsdm_occ}), \code{lulc_product} (\code{glu} or \code{hlu}),
 \code{models}, \code{cv_k}, \code{block_method} (\code{auto}, \code{blockcv} or \code{grid}), \code{block_size}
@@ -37,7 +37,15 @@ Optional \code{predictor_file} is a CSV of current inventory \code{layer} IDs.
 Optional \code{target_group_file} contains comparable survey locations with
 projected \code{X} and \code{Y} coordinates in the environmental grid CRS.
 \code{validation_target} records \code{within_domain} or \code{spatial_transfer}.
-Optional \code{projection_cores} sets the separate raster-stage core budget.}
+Optional \code{projection_cores} sets the separate raster-stage core budget.
+For user-supplied rasters, set \code{layer_manifest} to a CSV with \code{layer},
+\code{path} and \code{scenario}, with one single-band raster per path. Leave
+\code{scenario} empty for baseline rows, and use
+scenario identifiers for replacement rows. Optional \code{role} declares the
+baseline predictor type. Supply \code{domain_mask} as a one-layer aligned
+raster. Coordinate CSVs use \code{lon} and \code{lat} in the mask CRS unless
+\code{occurrence_crs} is specified. \code{report_scenario} defaults to the last
+scenario in manifest order. \code{select_method} selects \code{vif}, \code{bic} or \code{full}.}
 
 \item{run}{Execute preparation, fitting, projections and figures after checks.
 Default \code{FALSE} only indexes and checks physical inputs.}
@@ -55,7 +63,7 @@ input inventory without fitting; execution is opt-in. Current nonclimate
 predictors remain fixed in all future projections.
 }
 \details{
-Future files must be CHELSA v2.1 ensemble-mean climate for SSP126,
+The original case without a layer manifest uses CHELSA v2.1 ensemble-mean climate for SSP126,
 SSP370 and SSP585 in 2011-2040, 2041-2070 and 2071-2100, relative to
 1981-2010. Predictions at mean climate do not estimate GCM uncertainty.
 No occurrence labels or environmental measurements are manufactured.

@@ -129,7 +129,9 @@
               shiny::div(class = "cast-map-toolbar",
                 shiny::selectInput("layer", "\u663e\u793a\u5185\u5bb9", choices = stats::setNames(c("total_change", "current", "future", "support_total", "total_sd"),
                   c("\u9002\u5b9c\u5ea6\u53d8\u5316", "\u6539\u53d8\u524d", "\u6539\u53d8\u540e", "\u8303\u56f4\u652f\u6301", "\u6a21\u578b\u5206\u6b67")), width = "100%"),
-                shiny::div(class = "cast-supported-filter", shiny::checkboxInput("supported_only", "\u4ec5\u663e\u793a\u8303\u56f4\u652f\u6301\u4f4d\u7f6e", TRUE))),
+                shiny::div(class = "cast-supported-filter",
+                  shiny::checkboxInput("supported_only", "\u4ec5\u663e\u793a\u8303\u56f4\u652f\u6301\u4f4d\u7f6e", TRUE),
+                  shiny::checkboxInput("refit_support", "\u663e\u793a\u7a7a\u95f4\u91cd\u62df\u5408\u652f\u6301\u70b9", FALSE))),
               shiny::div(class = "cast-map-frame", leaflet::leafletOutput("map", height = 520), shiny::uiOutput("map_hint")),
               shiny::tags$p(class = "cast-note cast-map-note", "\u9884\u89c8\u7528\u4e8e\u6d4f\u89c8\uff1b\u70b9\u51fb\u8bfb\u53d6\u539f\u751f\u7f51\u683c\u3002"),
               shiny::tags$details(id = "point_details", class = "cast-detail", shiny::tags$summary("\u4f4d\u7f6e\u67e5\u8be2"),
@@ -185,8 +187,9 @@
   if (is.null(p)) return(NULL)
   tab <- p$comparison$support_scope
   detail <- character()
-  if (identical(p$case$cfg$domain_mode, "freshwater_river"))
-    detail <- c(detail, "\u672c\u6848\u4f8b\u662f\u6cb3\u6d41\u5c40\u5730\u5206\u6790\uff0c\u9650\u4e8e\u58f0\u660e\u7684\u6cb3\u7f51\u548c\u8bb0\u5f55\u5468\u8fb9\u8303\u56f4\u3002\u57df\u5916\u7a7a\u767d\u672a\u9884\u6d4b\uff1b\u7f51\u683c\u8986\u76d6\u9762\u79ef\u4e0d\u662f\u771f\u5b9e\u6c34\u57df\u9762\u79ef\u3002")
+  if (!identical(p$case$cfg$domain_mode, "national") &&
+      !identical(p$case$cfg$domain_mode, "full"))
+    detail <- c(detail, "\u672c\u6848\u4f8b\u4f7f\u7528\u58f0\u660e\u7684\u81ea\u5b9a\u4e49\u5206\u6790\u57df\uff1b\u57df\u5916\u7a7a\u767d\u672a\u9884\u6d4b\uff0c\u7f51\u683c\u8986\u76d6\u9762\u79ef\u4e0d\u7b49\u4e8e\u771f\u5b9e\u751f\u6001\u57df\u9762\u79ef\u3002")
   if (is.data.frame(tab) && length(scenario) == 1L && is.null(shifts)) {
     tab <- tab[tab$scenario == scenario, , drop = FALSE]
     share <- function(scope) { x <- tab$share[tab$scope == scope]; if (length(x) && is.finite(x[1L])) sprintf("%.1f%%", 100*x[1L]) else "N/A" }

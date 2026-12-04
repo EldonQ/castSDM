@@ -21,8 +21,8 @@
 #' @return A `cast_select` object whose `selected` members form the
 #'   consensus set and whose `scores` data.frame holds the per-predictor
 #'   fold frequency (`variable`, `freq`, `selected`).
-#' @seealso [cast_cv()], [cast_fit()]
-#' @export
+#' @keywords internal
+#' @noRd
 cast_consensus <- function(cv, threshold = 0.5) {
   if (!inherits(cv, "cast_cv")) {
     cli::cli_abort("{.arg cv} must be a {.cls cast_cv} object.")

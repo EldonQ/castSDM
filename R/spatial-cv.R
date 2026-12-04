@@ -133,7 +133,7 @@
 #' @param resume Reuse matching completed fold checkpoints. Default TRUE.
 cast_cv <- function(data,
                     screen = NULL,
-                    select_method = "vif",
+                    select_method = "collinear",
                     select_args = list(),
                     k = 5L,
                     models = c("rf"),
@@ -241,7 +241,7 @@ cast_cv <- function(data,
   }
   .cast_cv_check_plan(plan, verbose)
 
-  cv_one <- function(folds, fold_i, rep_i) {
+  cv_one <- function(folds, fold_i, rep_i, fold_threads = num_threads) {
     test_idx <- which(folds == fold_i)
     train_idx <- plan$train_indices[[rep_i]][[fold_i]]
     train <- data[train_idx, , drop = FALSE]
@@ -278,7 +278,7 @@ cast_cv <- function(data,
         train, screen = fold_screen, models = models, response = response,
         rf_ntree = rf_ntree, rf_mtry = rf_mtry, gam_backend = gam_backend,
         maxent_classes = maxent_classes, maxent_regmult = maxent_regmult,
-        num_threads = num_threads,
+        num_threads = fold_threads,
         tune = tune, tune_folds = tune_folds,
         prevalence_target = prevalence_target,
         seed = if (is.null(seed)) NULL else seed + 100L + fold_i,
@@ -372,7 +372,7 @@ cast_cv <- function(data,
          status = if (any(unlist(pred_ok))) "evaluated" else "no_predictions")
   }
 
-  run_fold <- function(folds, i, rep_i) {
+  run_fold <- function(folds, i, rep_i, fold_threads = num_threads, quiet = FALSE) {
     started <- proc.time()[["elapsed"]]
     path <- if (!is.null(checkpoint)) file.path(checkpoint,
       paste0("repeat-", rep_i, "-fold-", i, ".rds"))
@@ -383,12 +383,12 @@ cast_cv <- function(data,
     if (!is.null(old) && .cast_cv_fold_complete(old, models)) {
       old$timing$cache_hit <- TRUE
       old$timing$execution_elapsed_s <- proc.time()[["elapsed"]] - started
-      if (verbose) cli::cli_inform("Spatial CV fold {i}/{k}: verified completed fold cache.")
+      if (verbose && !quiet) cli::cli_inform("Spatial CV fold {i}/{k}: verified completed fold cache.")
       return(old)
     }
-    if (verbose) cli::cli_inform("Spatial CV fold {i}/{k}: selection and fitting started.")
+    if (verbose && !quiet) cli::cli_inform("Spatial CV fold {i}/{k}: selection and fitting started.")
     notes <- character()
-    value <- withCallingHandlers(tryCatch(cv_one(folds, i, rep_i), error = function(e)
+    value <- withCallingHandlers(tryCatch(cv_one(folds, i, rep_i, fold_threads = fold_threads), error = function(e)
       list(status = "fold_error", error = conditionMessage(e))), warning = function(w) {
       notes <<- unique(c(notes, conditionMessage(w))); invokeRestart("muffleWarning")
     })
@@ -412,7 +412,7 @@ cast_cv <- function(data,
     .cast_cache_write(value, path, fold_key)
     if (!is.null(path)) utils::write.csv(value$timing,
       sub("[.]rds$", ".csv", path), row.names = FALSE)
-    if (verbose) {
+    if (verbose && !quiet) {
       cli::cli_inform("Spatial CV fold {i}/{k}: {value$timing$status}; {length(value$selected)} predictors; {round(elapsed, 1)} s.")
       if (length(notes)) cli::cli_warn("Spatial CV fold {i}: {paste(notes, collapse = '; ')}")
     }
@@ -424,6 +424,10 @@ cast_cv <- function(data,
     if (verbose && n_repeat > 1L) {
       cli::cli_inform("Spatial CV repeat {rep_i}/{n_repeat}.")
     }
+    installed_pkg <- file.exists(file.path(
+      getNamespaceInfo(asNamespace("castSDM"), "path"), "Meta", "package.rds"))
+    use_psock <- !isTRUE(parallel) && num_threads >= 2L && k >= 2L &&
+      installed_pkg && isTRUE(getOption("castSDM.parallel_cv", TRUE))
     if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
       if (requireNamespace("future", quietly = TRUE) &&
           inherits(future::plan(), "sequential")) {
@@ -435,6 +439,68 @@ cast_cv <- function(data,
       results <- future.apply::future_lapply(
         seq_len(k), function(i) run_fold(folds, i, rep_i), future.seed = TRUE
       )
+    } else if (use_psock) {
+      results <- vector("list", k)
+      pending <- integer()
+      for (i in seq_len(k)) {
+        path <- if (!is.null(checkpoint)) file.path(checkpoint,
+          paste0("repeat-", rep_i, "-fold-", i, ".rds"))
+        fold_key <- .cast_digest(list(rep_i, i, folds))
+        old <- if (resume) .cast_cache_read(path, fold_key) else NULL
+        if (!is.null(old) && .cast_cv_fold_complete(old, models)) {
+          old$timing$cache_hit <- TRUE
+          old$timing$execution_elapsed_s <- 0
+          if (verbose) cli::cli_inform("Spatial CV fold {i}/{k}: verified completed fold cache.")
+          results[[i]] <- old
+        } else {
+          pending <- c(pending, i)
+        }
+      }
+      if (length(pending) >= 2L) {
+        n_workers <- min(length(pending), num_threads)
+        fold_threads <- max(1L, as.integer(num_threads %/% n_workers))
+        if (verbose) cli::cli_inform(
+          "Spatial CV parallel execution: {length(pending)} fold{?s} across {n_workers} worker{?s} ({fold_threads} thread{?s}/worker).")
+        cl <- .cast_start_compare_cluster(n_workers)
+        on.exit(parallel::stopCluster(cl), add = TRUE)
+        state <- list(
+          data = data, screen = screen, select_method = select_method,
+          select_args = select_args, models = models, response = response,
+          rf_ntree = rf_ntree, rf_mtry = rf_mtry, gam_backend = gam_backend,
+          maxent_classes = maxent_classes, maxent_regmult = maxent_regmult,
+          tune = tune, tune_folds = tune_folds,
+          prevalence_target = prevalence_target, aoa = aoa, clamp = clamp,
+          seed = seed, response_data = response_data, checkpoint = checkpoint,
+          resume = resume, folds = folds, rep_i = rep_i,
+          train_indices = plan$train_indices[[rep_i]],
+          fold_threads = fold_threads
+        )
+        init_cv <- function(s) {
+          assign(".cast_cv_state", s, envir = .GlobalEnv)
+          NULL
+        }
+        init_cv <- utils::removeSource(init_cv)
+        environment(init_cv) <- baseenv()
+        parallel::clusterCall(cl, init_cv, state)
+        worker_fn <- function(fold_i) {
+          s <- get(".cast_cv_state", envir = .GlobalEnv)
+          utils::getFromNamespace(".cast_cv_worker_fold", "castSDM")(s, fold_i)
+        }
+        worker_fn <- utils::removeSource(worker_fn)
+        environment(worker_fn) <- baseenv()
+        computed <- parallel::parLapplyLB(cl, pending, worker_fn)
+        for (idx in seq_along(pending)) {
+          fi <- pending[idx]
+          val <- computed[[idx]]
+          results[[fi]] <- val
+          if (verbose) {
+            cli::cli_inform("Spatial CV fold {fi}/{k}: {val$timing$status}; {length(val$selected)} predictors; {round(val$timing$elapsed_s, 1)} s.")
+            if (nzchar(val$timing$warnings %||% "")) cli::cli_warn("Spatial CV fold {fi}: {val$timing$warnings}")
+          }
+        }
+      } else if (length(pending) == 1L) {
+        results[[pending]] <- run_fold(folds, pending, rep_i)
+      }
     } else {
       results <- lapply(seq_len(k), function(i) run_fold(folds, i, rep_i))
     }
@@ -1024,4 +1090,145 @@ make_spatial_folds <- function(lon, lat, k,
   if (!is.null(crs) && !text && !epsg)
     cli::cli_abort("coords_crs must be a CRS string or EPSG integer from the coordinate source, or NULL for geographic lon/lat.")
   invisible(crs)
+}
+
+#' Execute One Spatial CV Fold Inside a PSOCK Worker
+#' @keywords internal
+#' @noRd
+.cast_cv_worker_fold <- function(s, fold_i) {
+  started <- proc.time()[["elapsed"]]
+  folds <- s$folds
+  rep_i <- s$rep_i
+  path <- if (!is.null(s$checkpoint)) file.path(s$checkpoint,
+    paste0("repeat-", rep_i, "-fold-", fold_i, ".rds"))
+  fold_key <- .cast_digest(list(rep_i, fold_i, folds))
+  lock <- if (!is.null(path)) .cast_lock(paste0(path, ".lock"), timeout = Inf)
+  on.exit(if (!is.null(lock)) filelock::unlock(lock), add = TRUE)
+  old <- if (s$resume) .cast_cache_read(path, fold_key) else NULL
+  if (!is.null(old) && .cast_cv_fold_complete(old, s$models)) {
+    old$timing$cache_hit <- TRUE
+    old$timing$execution_elapsed_s <- proc.time()[["elapsed"]] - started
+    return(old)
+  }
+  notes <- character()
+  run_one <- function() {
+    test_idx <- which(folds == fold_i)
+    train_idx <- s$train_indices[[fold_i]]
+    train <- s$data[train_idx, , drop = FALSE]
+    test <- s$data[test_idx, , drop = FALSE]
+    if (length(unique(train[[s$response]])) < 2L)
+      return(list(status = "single_class_training", n_train = nrow(train)))
+    selection_started <- proc.time()[["elapsed"]]
+    fold_screen <- if (!is.null(s$select_method)) {
+      args <- utils::modifyList(
+        list(data = train, response = s$response, method = s$select_method,
+             seed = if (is.null(s$seed)) NULL else s$seed + fold_i, verbose = FALSE),
+        s$select_args
+      )
+      tryCatch(do.call(cast_select, args), error = function(e) {
+        warning(sprintf("Selection failed in fold %d: %s", fold_i, e$message))
+        NULL
+      })
+    } else s$screen
+    selection_elapsed <- proc.time()[["elapsed"]] - selection_started
+    if (is.null(fold_screen)) return(list(status = "selection_error"))
+    if (!length(fold_screen$selected)) {
+      return(list(status = fold_screen$diagnostics$status %||% "empty_selection",
+                  selected = character(0), screen = fold_screen))
+    }
+    fit <- tryCatch(
+      cast_fit(
+        train, screen = fold_screen, models = s$models, response = s$response,
+        rf_ntree = s$rf_ntree, rf_mtry = s$rf_mtry, gam_backend = s$gam_backend,
+        maxent_classes = s$maxent_classes, maxent_regmult = s$maxent_regmult,
+        num_threads = s$fold_threads, tune = s$tune, tune_folds = s$tune_folds,
+        prevalence_target = s$prevalence_target,
+        seed = if (is.null(s$seed)) NULL else s$seed + 100L + fold_i,
+        verbose = FALSE
+      ),
+      error = function(e) {
+        warning(sprintf("Model fitting failed in fold %d: %s", fold_i, conditionMessage(e)))
+        NULL
+      }
+    )
+    if (is.null(fit)) {
+      return(list(status = "model_error", selected = fold_screen$selected, screen = fold_screen))
+    }
+    di_fold <- NULL; di_fold_train <- NULL
+    if (isTRUE(s$aoa)) {
+      aoa_di <- tryCatch({
+        x_tr <- as.data.frame(train[, fit$env_vars, drop = FALSE], check.names = FALSE)
+        x_te <- as.data.frame(test[, fit$env_vars, drop = FALSE], check.names = FALSE)
+        for (nm in fit$env_vars) {
+          x_tr[[nm]] <- as.numeric(x_tr[[nm]])
+          x_te[[nm]] <- as.numeric(x_te[[nm]])
+        }
+        prep <- .cast_aoa_prep(x_tr, x_te)
+        list(held = .cast_aoa_di(prep$train, prep$new),
+             train = .cast_aoa_di_train(prep$train))
+      }, error = function(e) {
+        warning(sprintf("AOA DI failed in fold %d: %s", fold_i, e$message))
+        NULL
+      })
+      if (!is.null(aoa_di)) {
+        di_fold <- aoa_di$held; di_fold_train <- aoa_di$train
+      } else {
+        di_fold <- rep(NA_real_, nrow(test)); di_fold_train <- rep(NA_real_, nrow(train))
+      }
+    }
+    updates <- list(); pred_ok <- list()
+    for (mdl in s$models) {
+      info <- fit$models[[mdl]]
+      if (is.null(info) || is.null(info$model)) next
+      x_test <- as.data.frame(test[, fit$env_vars, drop = FALSE], check.names = FALSE)
+      .cast_check_numeric_predictors(x_test, arg = "data")
+      for (nm in names(x_test)) x_test[[nm]] <- as.numeric(x_test[[nm]])
+      x_test <- .cast_impute(x_test, fit$scaling$impute)
+      if (isTRUE(s$clamp) && !is.null(fit$scaling$reference))
+        x_test <- .cast_clamp(x_test, fit$scaling$reference)
+      pair <- tryCatch(
+        predict_single_model(info, x_test, output = "both"),
+        error = function(e) {
+          warning(sprintf("Prediction failed in fold %d for %s: %s", fold_i, mdl, conditionMessage(e)))
+          list(score = rep(NA_real_, nrow(test)), native = rep(NA_real_, nrow(test)))
+        }
+      )
+      pred <- pair$score
+      pred_ok[[mdl]] <- length(pred) == nrow(test) && all(is.finite(pred))
+      updates[[mdl]] <- list(idx = test_idx, pred = pred,
+                             native = pair$native, offset = info$offset %||% 0)
+    }
+    response_started <- proc.time()[["elapsed"]]
+    response_check <- if (!is.null(s$response_data))
+      .cast_response_validation_fold(fit, s$response_data, s$models, s$clamp) else NULL
+    response_elapsed_s <- proc.time()[["elapsed"]] - response_started
+    list(response_elapsed_s = response_elapsed_s, response_check = response_check,
+         updates = updates, selected = fold_screen$selected, n_train = nrow(train),
+         selection_elapsed_s = selection_elapsed, engine_fits = .cast_fit_table(fit),
+         screen = fold_screen, di = di_fold, di_train = di_fold_train,
+         pred_ok = pred_ok,
+         status = if (any(unlist(pred_ok))) "evaluated" else "no_predictions")
+  }
+  value <- withCallingHandlers(tryCatch(run_one(), error = function(e)
+    list(status = "fold_error", error = conditionMessage(e))), warning = function(w) {
+    notes <<- unique(c(notes, conditionMessage(w))); invokeRestart("muffleWarning")
+  })
+  engines <- value$engine_fits
+  if (!is.null(engines)) {
+    warned <- which(!is.na(engines$warnings) & nzchar(trimws(engines$warnings)))
+    if (length(warned)) notes <- unique(c(notes, paste0(engines$model[warned], ": ", engines$warnings[warned])))
+  }
+  notes <- c(notes, value$error %||% character())
+  notes <- notes[!is.na(notes) & nzchar(trimws(notes))]
+  elapsed <- proc.time()[["elapsed"]] - started
+  value$timing <- data.frame(fold = fold_i, status = value$status %||% "failed",
+    n_train = length(s$train_indices[[fold_i]]), n_test = sum(folds == fold_i),
+    n_selected = length(value$selected),
+    selection_elapsed_s = value$selection_elapsed_s %||% NA_real_,
+    response_elapsed_s = value$response_elapsed_s %||% 0, elapsed_s = elapsed,
+    execution_elapsed_s = elapsed, cache_hit = FALSE,
+    warnings = paste(notes, collapse = "; "))
+  .cast_cache_write(value, path, fold_key)
+  if (!is.null(path)) utils::write.csv(value$timing, sub("[.]rds$", ".csv", path), row.names = FALSE)
+  value
 }

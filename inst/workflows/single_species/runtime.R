@@ -134,7 +134,7 @@ case_runtime_preflight <- function(cfg, include_future = TRUE) {
     x$path
   }
   paths <- unique(c(pool$path, future, cfg$occurrence_file, cfg$bg_target_group_file,
-    file.path(cfg$nsdm_data_root, "mask_china.tif"),
+    case_reference_mask(cfg),
     if (identical(cfg$domain_mode, "custom_mask")) cfg$analysis_domain_mask_file))
   missing <- paths[is.na(paths) | !nzchar(paths) | !file.exists(paths)]
   if (length(missing)) stop("Missing physical input files (", length(missing), "):\n  ",

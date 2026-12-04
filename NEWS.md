@@ -1,3 +1,30 @@
+# castSDM 0.50.0
+
+- Focus the package API and documentation around counterfactual spatial effect
+  maps (`cast_effect_map()`, `cast_attribution()`, `cast_compare()`,
+  `cast_plot_effect_map()`) paired with empirical support/positivity overlap
+  and within-model cross-algorithm agreement.
+- Add general-purpose preference-ordered collinearity screening (`"collinear"`
+  and `"collinear_bic"`, Dormann et al. 2013; Benito 2024) with optional
+  generic `preference_order`, dropping zero-signal noise and eliminating
+  high-dimensional GAM concurvity and proxy dilution without species presets.
+- Remove dataset-specific predictor regexes (CSDLv2/Hydro90m/GLU/HLU) and fix
+  `basemap = "world"` to auto-zoom to any study extent on Earth.
+- Speed up end-to-end runtime without altering scientific methods: automatic
+  multi-core PSOCK parallel spatial CV, `FLT4S` + `ZSTD` tiled GeoTIFF output
+  with fast header verification, empty-block cache skipping, and fast file
+  metadata fingerprinting.
+- Streamline public exports by keeping internal S3 constructors and secondary
+  wrappers non-exported.
+
+# castSDM 0.49.0.9000
+
+- Workflows and Shiny can read a user-declared layer manifest and study mask.
+- Add an optional training-only binomial BIC screen. Preserve logical
+  environmental variables during VIF screening.
+- Validate workflow settings before a run and keep presentation scripts out of
+  the case input identity.
+
 # castSDM 0.49.0
 
 - Reuse identical numeric inputs within fitted additive GAM terms for current

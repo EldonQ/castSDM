@@ -89,8 +89,11 @@
   if (categorical) {
     levels <- if (kind == "range") c(-1, 0, 1, 2) else if (kind == "context") c(-1, 0, 1, 2, 3) else
       if (kind == "support") c(0, 1, 2) else c(0, 1)
+    support_labels <- if (identical(legend, "Observed range"))
+      c("Outside observed range", "Inside observed range", "Mixed native cells") else
+      c("Outside quantile box", "Inside quantile box", "Mixed native cells")
     labels <- switch(kind, context = c("Consistent decrease", "No response", "Consistent increase", "Opposite signs", "One background zero"), range = c("Loss", "Stable absent", "Gain", "Stable present"),
-      support = c("Outside quantile box", "Inside quantile box", "Mixed native cells"), novelty = c("Within observed range", "Novel (MESS < 0)"),
+      support = support_labels, novelty = c("Within observed range", "Novel (MESS < 0)"),
       conflict = c("No opposite signs", "Positive/negative conflict"))
     colors <- switch(kind, context = c("#B35806", "#EDF2F4", "#2166AC", "#7B3294", "#999999"), range = c("#CB4335", "#F2F2F2", "#2E9E5B", "#2E86C1"),
       support = c("#F4A582", "#0B3D5C", "#999999"), novelty = c("#EDF2F4", "#0B3D5C"),
@@ -123,6 +126,39 @@
   # its raster, basemap and inset, while each panel keeps its own title.
   if (is.environment(cache)) { cache$key <- key; cache$plot <- p }
   p
+}
+
+.cast_figure_refit_map <- function(locations, crs, basemap) {
+  d <- locations[locations$in_common & is.finite(locations$refit_agreement), , drop = FALSE]
+  if (!nrow(d)) return(ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0,
+    label = "Unavailable: no common refit locations", size = 2.5) +
+    ggplot2::labs(title = "Spatial-refit support for published map") + ggplot2::theme_void())
+  points <- sf::st_as_sf(d, coords = c("lon", "lat"), crs = sf::st_crs(crs %||% 4326))
+  points <- sf::st_transform(points, 4326)
+  bm <- if (basemap == "none") NULL else load_basemap(basemap)
+  p <- ggplot2::ggplot()
+  if (!is.null(bm)) p <- p + ggplot2::geom_sf(data = bm, fill = "#F5F7FA",
+    color = "#bdc3c7", linewidth = 0.2)
+  p <- p + ggplot2::geom_sf(data = points,
+    ggplot2::aes(fill = .data$refit_agreement), shape = 21, color = "white", size = 1.2) +
+    ggplot2::scale_fill_gradient2(low = "#B35806", mid = "#F7F7F7", high = "#2166AC",
+      midpoint = .5, limits = c(0, 1), breaks = c(0, .5, 1), labels = c("0", "0.5", "1"),
+      oob = scales::squish, name = "Fold agreement") +
+    ggplot2::labs(title = "Spatial refit agreement",
+      subtitle = "Sign match at hold-out sites", x = NULL, y = NULL) +
+    ggplot2::theme_void(base_size = 10, base_family = getOption("castSDM.font_family", "sans")) +
+    ggplot2::theme(text = ggplot2::element_text(family = getOption("castSDM.font_family", "sans")),
+      plot.title = ggplot2::element_text(face = "bold", hjust = .5, size = 8),
+      plot.subtitle = ggplot2::element_text(hjust = .5, color = "grey40", size = 6.5),
+      legend.title = ggplot2::element_text(size = 6.5), legend.text = ggplot2::element_text(size = 6),
+      legend.position = "bottom", plot.margin = ggplot2::margin(4, 8, 4, 6))
+  p <- .add_china_dashline(p, basemap)
+  pts_xy <- as.data.frame(sf::st_coordinates(points))
+  names(pts_xy) <- c("lon", "lat")
+  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = pts_xy)
+  .cast_figure_compact(p) + ggplot2::guides(fill = ggplot2::guide_colourbar(
+    direction = "horizontal", title.position = "top", barwidth = grid::unit(23, "mm"),
+    barheight = grid::unit(2.5, "mm")))
 }
 
 .cast_figure_scenarios <- function(d) {
@@ -298,11 +334,34 @@
         "On demand. Select an environmental variable in Shiny or request figure 03 through the replot entry." else
         "The supported response map needs raw scenario predictors and a nonempty common coverage domain.")
   add("04_support_and_disagreement", function() {
-    patchwork::wrap_plots(map("support", "Training quantile envelope", "support", legend = "Quantile envelope"),
+    range_support <- is.data.frame(cmp$support_scope) && nrow(cmp$support_scope) &&
+      all(cmp$support_scope$criterion == "observed_training_range")
+    support_title <- if (range_support) "Training observed range" else "Training quantile envelope"
+    support_legend <- if (range_support) "Observed range" else "Quantile envelope"
+    support_note <- if (range_support)
+      "The observed training range screens marginal extrapolation; it does not establish joint support or AOA." else
+      "The central marginal-quantile envelope screens tails on raw inputs; outside it need not mean outside observed training ranges."
+    plots <- list(map("support", support_title, "support", legend = support_legend),
       map("sd_joint_change", "Paired cross-model disagreement", limits = .cast_figure_bound(path, "sd_joint_change"),
-        legend = "SD of change"), ncol = 2) + .cast_figure_annotation(
-        "Where scenario interpretation needs caution",
-        "The central marginal-quantile envelope screens tails on raw inputs; outside it need not mean outside observed training ranges. Grey cells mix native envelope classes. SD of paired model changes is not a confidence interval. Uncoloured basemap areas are unpredicted geographic context.")
+        legend = "SD of change"))
+    refit_note <- NULL
+    refit <- data$diagnostics$response_refit_locations
+    if (is.data.frame(refit) && any(refit$scenario == report)) {
+      refit <- refit[refit$scenario == report, , drop = FALSE]
+      plots[[3L]] <- .cast_figure_refit_map(refit, data$coords_crs, basemap)
+      summary <- data$diagnostics$response_spatial_sensitivity
+      row <- summary[summary$scenario == report & summary$contrast == "total" &
+        summary$model == "ensemble" & summary$criterion == "observed_training_range", , drop = FALSE]
+      if (nrow(row) && all(is.finite(unlist(row[c("reference_agreement_mean",
+          "reference_all_agree_fraction", "reference_majority_oppose_fraction")]))))
+        refit_note <- sprintf("Across %s hold-out sites within every refit's observed ranges, the mean match with the published sign is %.0f%%. All folds match at %.0f%% of sites and a majority oppose it at %.0f%%.",
+          format(row$reference_n_common, big.mark = ","), 100*row$reference_agreement_mean,
+          100*row$reference_all_agree_fraction, 100*row$reference_majority_oppose_fraction)
+    }
+    patchwork::wrap_plots(plots, ncol = length(plots)) + .cast_figure_annotation(
+      "Where scenario interpretation needs caution",
+      paste(support_note, refit_note,
+        "Grey cells mix native support classes. SD of paired model changes is not a confidence interval. Uncoloured basemap areas are unpredicted geographic context."))
   }, 115, !is.null(path))
   if (!paired) add("05_factorial_attribution", function() {
     plots <- list(.cast_figure_trend(cmp$binary, c("climate_main", "lulc_main", "joint_change", "interaction"),

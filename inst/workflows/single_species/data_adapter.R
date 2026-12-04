@@ -46,6 +46,59 @@ nsdm_project_occurrences <- function(lonlat, target_crs) {
   xy
 }
 
+case_reference_mask <- function(cfg) {
+  cfg$reference_mask %||% file.path(cfg$nsdm_data_root, "mask_china.tif")
+}
+
+case_manifest_inventory <- function(cfg, include_future) {
+  tab <- utils::read.csv(cfg$layer_manifest, colClasses = "character", na.strings = "",
+    fileEncoding = "UTF-8-BOM")
+  required <- c("layer", "path", "scenario")
+  if (!all(required %in% names(tab)) || !nrow(tab) || anyNA(tab$layer) || anyNA(tab$path))
+    stop("Layer manifest needs nonempty layer and path fields, plus a scenario column.")
+  tab$scenario[is.na(tab$scenario)] <- ""
+  tab$scenario <- trimws(tab$scenario)
+  tab$path <- trimws(tab$path)
+  tab$layer <- trimws(tab$layer)
+  if (any(!nzchar(tab$layer) | !nzchar(tab$path)) ||
+      any(!grepl("^[A-Za-z0-9_-]*$", tab$scenario)))
+    stop("Use nonempty layer names and paths, and file-safe scenario identifiers.")
+  layer <- unique(tab$layer)
+  tab$layer <- nsdm_sanitize_layer_id(layer)[match(tab$layer, layer)]
+  if (anyDuplicated(tab[, c("scenario", "layer")])) stop("A scenario/layer pair may appear only once.")
+  baseline <- tab$scenario == ""
+  if (!any(baseline) || any(!tab$layer[!baseline] %in% tab$layer[baseline]))
+    stop("Every replacement layer needs a baseline row with a blank scenario.")
+  if (include_future && all(baseline)) stop("Add one or more scenario replacement layers.")
+  report <- cfg$report_scenario
+  if (include_future && !is.null(report) &&
+      (!is.character(report) || length(report) != 1L || !report %in% tab$scenario[!baseline]))
+    stop("report_scenario must name a scenario in the layer manifest.")
+  relative <- !grepl("^([A-Za-z]:|/|\\\\)", tab$path)
+  tab$path[relative] <- file.path(cfg$nsdm_data_root, tab$path[relative])
+  opened <- baseline | include_future
+  tab$path[opened] <- normalizePath(tab$path[opened], winslash = "/", mustWork = TRUE)
+  nsdm_check_geom(unique(tab$path[opened]), case_reference_mask(cfg), label = "manifest raster")
+
+  pool <- tab[baseline, c("layer", "path"), drop = FALSE]
+  role <- if ("role" %in% names(tab)) tab$role[baseline] else rep("numeric", nrow(pool))
+  role[is.na(role)] <- "numeric"
+  pool$role <- unname(castSDM:::.cast_predictor_roles(pool$layer, stats::setNames(role, pool$layer)))
+  pool$group <- "environment"
+  pool$product <- "user_supplied"
+  pool$construct_id <- pool$layer
+  pool$year <- NA_integer_
+  pool$is_climate <- FALSE
+  pool$future_policy <- ifelse(pool$layer %in% tab$layer[!baseline], "replace", "static")
+  pool <- pool[pool$role %in% c("numeric", "binary", "ordinal"), , drop = FALSE]
+  if (!nrow(pool)) stop("The manifest contains no eligible numeric, binary or ordinal baseline layers.")
+  dir.create(dirname(cfg$nsdm_pool_csv), recursive = TRUE, showWarnings = FALSE)
+  utils::write.csv(pool, cfg$nsdm_pool_csv, row.names = FALSE)
+  if (include_future) utils::write.csv(tab[!baseline, c("scenario", "layer", "path")],
+    cfg$future_layers_csv, row.names = FALSE)
+  invisible(pool)
+}
+
 nsdm_default_pool_csv <- function() {
   file.path(Sys.getenv("CAST_EXAMPLE_ROOT", getwd()), "config", "pool_current_eligible_glu.csv")
 }
@@ -104,13 +157,14 @@ nsdm_check_geom <- function(paths, reference, label = "layer") {
   ref <- terra::rast(reference)
   bad <- character()
   for (p in paths) {
-    ok <- isTRUE(tryCatch(
-      terra::compareGeom(ref, terra::rast(p), stopOnError = FALSE, messages = FALSE),
-      error = function(e) FALSE))
+    ok <- isTRUE(tryCatch({
+      raster <- terra::rast(p)
+      terra::nlyr(raster) == 1L && terra::compareGeom(ref, raster, stopOnError = FALSE, messages = FALSE)
+    }, error = function(e) FALSE))
     if (!ok) bad <- c(bad, p)
   }
   if (length(bad)) {
-    stop(label, "(s) not aligned with ", basename(reference),
+    stop(label, "(s) must be single-band rasters aligned with ", basename(reference),
          " (reprojection is disabled on this machine; fix the grid upstream,",
          " e.g. gdalwarp):\n  ", paste(bad, collapse = "\n  "))
   }
@@ -124,7 +178,7 @@ nsdm_check_geom <- function(paths, reference, label = "layer") {
 nsdm_load_current_stack <- function(varnames = NULL,
                                     pool_csv = nsdm_default_pool_csv(),
                                     data_root,
-                                    check_geom = TRUE,
+                                    check_geom = TRUE, reference = file.path(data_root, "mask_china.tif"),
                                     verbose = TRUE) {
   if (!requireNamespace("terra", quietly = TRUE)) {
     stop("Package 'terra' is required to load environmental rasters.")
@@ -132,7 +186,7 @@ nsdm_load_current_stack <- function(varnames = NULL,
   pool <- nsdm_pool_layers(pool_csv)
   if (!is.null(varnames)) pool <- case_select_pool(pool, varnames)
   if (isTRUE(check_geom)) {
-    nsdm_check_geom(pool$path, file.path(data_root, "mask_china.tif"),
+    nsdm_check_geom(pool$path, reference,
                     label = "pool layer")
   }
   if (isTRUE(verbose)) message("Current environmental stack: ", nrow(pool), " layers")
@@ -217,6 +271,8 @@ wf_load_current_stack <- function(cfg, varnames = NULL, verbose = TRUE) {
   nsdm_load_current_stack(varnames = varnames %||% case_declared_layers(cfg),
                           pool_csv = cfg$nsdm_pool_csv,
                           data_root = cfg$nsdm_data_root,
+                          check_geom = is.null(cfg$layer_manifest),
+                          reference = case_reference_mask(cfg),
                           verbose = verbose)
 }
 
@@ -230,7 +286,7 @@ case_declared_layers <- function(cfg) {
 
 wf_analysis_domain <- function(cfg, raster_template, verbose = TRUE) {
   mode <- cfg$domain_mode %||% "national"
-  national_mask <- file.path(cfg$nsdm_data_root, "mask_china.tif")
+  national_mask <- case_reference_mask(cfg)
   if (identical(mode, "national")) {
     mask <- nsdm_national_domain(raster_template, national_mask, verbose = verbose)
     source <- national_mask
@@ -253,7 +309,7 @@ wf_analysis_domain <- function(cfg, raster_template, verbose = TRUE) {
 # layers retain their current sources; cast_compare constructs partial corners.
 nsdm_build_scenario_stacks <- function(current_stack, selected_vars,
                                        scenario_table_csv, verbose = TRUE) {
-  required <- c("scenario", "family", "climate_model", "ssp", "period",
+  required <- c("scenario", "family", "climate_model", "ssp", "period", "baseline_period",
                 "climate_year", "layer", "path", "source")
   tab <- utils::read.csv(scenario_table_csv, stringsAsFactors = FALSE)
   if (!all(required %in% names(tab))) {
@@ -283,12 +339,14 @@ nsdm_build_scenario_stacks <- function(current_stack, selected_vars,
   }
   scenarios <- unique(tab$scenario)
   if (!length(scenarios)) stop("Scenario table has no scenarios.")
+  selected_stack <- current_stack[[selected_vars]]
+  current_paths <- vapply(selected_vars, function(v)
+    as.character(terra::sources(selected_stack[[v]]))[[1L]], character(1))
   out <- lapply(scenarios, function(scen) {
-    combined <- current_stack[[selected_vars]]
+    combined <- selected_stack
     source_tab <- data.frame(
       scenario = scen, layer = selected_vars, source = "current",
-      path = vapply(selected_vars, function(v)
-        as.character(terra::sources(combined[[v]]))[[1L]], character(1)),
+      path = current_paths,
       stringsAsFactors = FALSE)
     rows <- tab[tab$scenario == scen, , drop = FALSE]
     meta_cols <- c("family", "climate_model", "ssp", "period",

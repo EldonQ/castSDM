@@ -26,13 +26,12 @@ comparison <- readRDS(file.path(case_dir, "comparison", "comparison.rds"))
 
 ## Screen and fit
 
-The default uses conventional VIF <= 10 inside each training fold, with no
-predictor-count target. VIF is a redundancy diagnostic, not importance or causality.
-The case workflow uses RF, standard linear/quadratic MaxEnt, and GAM with BAM.
+The default uses preference-ordered collinearity screening (`|r| <= 0.7`, `VIF <= 5`)
+inside every training fold (Dormann et al. 2013; Benito 2024), with `"collinear_bic"`
+available for compact, low-concurvity models on high-dimensional predictor pools.
 
 ```{r selection}
-selection <- cast_select(split$train, method = "vif", vif_threshold = 10)
-selection$diagnostics$vif_log
+selection <- cast_select(split$train, method = "collinear_bic")
 fit <- cast_fit(split$train, screen = selection,
   models = c("rf", "maxent", "gam"), maxent_classes = "lq", gam_backend = "bam")
 ```

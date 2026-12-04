@@ -24,9 +24,15 @@
 #'   Default all three.
 #' @param train_fraction Hold-out fraction rule: fraction of rows assigned
 #'   to the training split (spatial block split). Default `0.7`.
-#' @param select_method `"vif"` (default, iterative VIF screening) or
-#'   `"full"` (keep every varying predictor).
-#' @param select_vif_threshold Maximum retained VIF, default `10`.
+#' @param select_method `"collinear"` (default, preference-ordered correlation +
+#'   VIF screening), `"collinear_bic"` (decorrelation + forward conditional BIC),
+#'   `"vif"` (unsupervised iterative VIF), `"bic"` (forward conditional BIC), or
+#'   `"full"` (keep every varying predictor). See [cast_select()].
+#' @param select_vif_threshold Maximum retained VIF, default `5`.
+#' @param select_cor_threshold Maximum pairwise `|r|` for `"collinear"` /
+#'   `"collinear_bic"`, default `0.7`.
+#' @param select_preference Optional character vector of predictor names to
+#'   prioritise when breaking collinearity ties in `"collinear"` / `"collinear_bic"`.
 #' @param holdout_blocks Number of groups for explicit grid/environmental
 #'   hold-out. blockCV hold-out uses calibrated physical blocks.
 #' @param rf_ntree RF trees. Default `500`.
@@ -72,8 +78,10 @@
 cast_protocol <- function(
   models = c("rf", "maxent", "gam"),
   train_fraction = 0.7,
-  select_method = c("vif", "full"),
-  select_vif_threshold = 10,
+  select_method = c("collinear", "collinear_bic", "vif", "bic", "full"),
+  select_vif_threshold = 5,
+  select_cor_threshold = 0.7,
+  select_preference = NULL,
   rf_ntree = 500L,
   rf_mtry = NULL,
   maxent_classes = NULL,
@@ -110,6 +118,8 @@ cast_protocol <- function(
     train_fraction = train_fraction,
     select_method = first(select_method),
     select_vif_threshold = select_vif_threshold,
+    select_cor_threshold = select_cor_threshold,
+    select_preference = select_preference,
     holdout_blocks = holdout_blocks,
     holdout_block_size = holdout_block_size,
     coords_crs = coords_crs,
@@ -196,10 +206,18 @@ cast_protocol <- function(
   }
   p$gam_backend <- enum_value(p$gam_backend, "gam_backend", c("bam", "gam"))
   .cast_check_coords_crs(p$coords_crs)
+  p$select_cor_threshold <- p$select_cor_threshold %||% 0.7
+  if (!"select_preference" %in% names(p)) p["select_preference"] <- list(NULL)
   p$select_method <- enum_value(p$select_method, "select_method",
-                                c("vif", "full"))
+                                c("collinear", "collinear_bic", "vif", "bic", "full"))
   p$select_vif_threshold <- .cast_check_scalar(p$select_vif_threshold,
     "protocol$select_vif_threshold", lower = 1)
+  p$select_cor_threshold <- .cast_check_scalar(p$select_cor_threshold,
+    "protocol$select_cor_threshold", lower = 0, upper = 1, min_inclusive = FALSE)
+  if (!is.null(p$select_preference) &&
+      (!is.character(p$select_preference) || anyNA(p$select_preference))) {
+    cli::cli_abort("{.arg protocol$select_preference} must be NULL or a character vector.")
+  }
   p$holdout_blocks <- .cast_check_scalar(p$holdout_blocks,
     "protocol$holdout_blocks", lower = 2, integer = TRUE)
   p$rf_ntree <- .cast_check_scalar(p$rf_ntree, "protocol$rf_ntree",
@@ -281,7 +299,7 @@ print.cast_protocol <- function(x, ...) {
   cli::cli_ul(c(
     "Engines: {fmt(x$models)}",
     "Split: train_fraction = {x$train_fraction}",
-    "Selection: {x$select_method} (VIF threshold = {x$select_vif_threshold}; no predictor-count target)",
+    "Selection: {x$select_method}{if (x$select_method %in% c('collinear', 'collinear_bic')) paste0(' (|r| <= ', x$select_cor_threshold, ', VIF <= ', x$select_vif_threshold, ')') else if (x$select_method == 'vif') paste0(' (VIF <= ', x$select_vif_threshold, ')')}",
     "Engine settings: gam_backend = {x$gam_backend}; rf_ntree = {x$rf_ntree}; rf_mtry = {fmt(x$rf_mtry)}; maxent_classes = {fmt(x$maxent_classes)}; maxent_regmult = {fmt(x$maxent_regmult)}",
     "Tuning: tune = {x$tune} (tune_folds = {x$tune_folds})",
     "Threshold: {x$threshold_method}; prevalence_target = {fmt(x$prevalence_target)}",

@@ -112,7 +112,7 @@ plot.cast_attribution <- function(x, type = c("summary", "map"),
     ggplot2::theme(panel.grid = ggplot2::element_blank(), legend.position = "right")
   if (basemap == "none") return(p + ggplot2::coord_equal())
   p <- .add_china_dashline(p, basemap)
-  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap)
+  p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = d)
   .add_china_south_sea_inset(p, basemap, data = d, value_var = "value", raster = raster,
     scale = scale("none"), bg_fill = "#F7F7F7",
     cell_size = if (raster) c(dx, dy) else NULL)

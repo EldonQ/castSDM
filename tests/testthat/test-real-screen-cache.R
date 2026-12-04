@@ -1,14 +1,50 @@
+test_that("collinear and collinear_bic screening enforce correlation and VIF deterministically", {
+  x <- real_case()
+  data <- x$data[x$partition == "train", c("presence", x$variables)]
+  col_a <- cast_select(data, method = "collinear", env_vars = x$variables, verbose = FALSE)
+  col_b <- cast_select(data, method = "collinear", env_vars = rev(x$variables), verbose = FALSE)
+  expect_identical(col_a$selected, col_b$selected)
+  expect_true(length(col_a$selected) > 0L)
+  sel_rows <- col_a$scores[col_a$scores$selected, ]
+  expect_true(all(sel_rows$final_vif <= col_a$diagnostics$vif_threshold))
+  if (length(col_a$selected) > 1L) {
+    cm <- abs(stats::cor(data[, col_a$selected, drop = FALSE]))
+    diag(cm) <- 0
+    expect_true(max(cm) <= col_a$diagnostics$cor_threshold + 1e-12)
+  }
+  pref <- cast_select(data, method = "collinear", env_vars = x$variables,
+    preference_order = x$variables[length(x$variables)], verbose = FALSE)
+  expect_true(all(pref$scores$final_vif[pref$scores$selected] <= 5))
+
+  cb <- cast_select(data, method = "collinear_bic", env_vars = x$variables, verbose = FALSE)
+  expect_true(length(cb$selected) > 0L && length(cb$selected) <= length(col_a$selected))
+  expect_true(all(cb$scores$final_vif[cb$scores$selected] <= 5))
+  expect_identical(cast_protocol(select_method = "collinear_bic")$select_method, "collinear_bic")
+})
+
 test_that("VIF screens actual training predictors without altering observations", {
   x <- real_case(); data <- x$data[x$partition == "train", c("presence", x$variables)]
   original <- data
-  screen <- cast_select(data, env_vars = x$variables, verbose = FALSE)
+  screen <- cast_select(data, method = "vif", env_vars = x$variables, verbose = FALSE)
   expect_identical(data, original)
   expect_true(all(screen$selected %in% x$variables))
   expect_true(length(screen$selected) > 0L)
   selected <- screen$scores[screen$scores$selected, ]
-  expect_true(all(selected$final_vif <= 10))
-  expect_identical(cast_select(data, env_vars = x$variables, verbose = FALSE)$selected,
+  expect_true(all(selected$final_vif <= screen$diagnostics$vif_threshold))
+  expect_identical(cast_select(data, method = "vif", env_vars = x$variables, verbose = FALSE)$selected,
     screen$selected)
+})
+
+test_that("experimental BIC screening is deterministic for real training predictors", {
+  x <- real_case()
+  data <- x$data[x$partition == "train", c("presence", x$variables)]
+  first <- cast_select(data, method = "bic", env_vars = x$variables, verbose = FALSE)
+  second <- cast_select(data, method = "bic", env_vars = rev(x$variables), verbose = FALSE)
+  expect_identical(first$selected, second$selected)
+  expect_true(length(first$selected) > 0L)
+  expect_lt(first$diagnostics$final_bic, first$diagnostics$null_bic)
+  expect_true(all(first$scores$reason[first$scores$selected] == "bic_improved"))
+  expect_identical(cast_protocol(select_method = "bic")$select_method, "bic")
 })
 
 test_that("scoped fit identities reuse unchanged fits and detect changed real references", {

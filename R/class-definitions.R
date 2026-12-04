@@ -11,7 +11,7 @@
 #'
 #' @return A `cast_select` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_select <- function(selected, scores, method = NULL, diagnostics = list()) {
   structure(
     list(
@@ -33,7 +33,7 @@ new_cast_select <- function(selected, scores, method = NULL, diagnostics = list(
 #'
 #' @return A `cast_importance` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_importance <- function(effects, metric = "selection_status",
                                 diagnostics = list()) {
   structure(
@@ -71,7 +71,7 @@ new_cast_importance <- function(effects, metric = "selection_status",
 #'
 #' @return A `cast_fit` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_fit <- function(models, cast_vars, env_vars, scaling, screen = NULL,
                          calibration = NULL) {
   structure(
@@ -104,7 +104,7 @@ new_cast_fit <- function(models, cast_vars, env_vars, scaling, screen = NULL,
 #'
 #' @return A `cast_eval` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_eval <- function(metrics, cv_source = FALSE,
                           thresholds = NULL, threshold_source = NULL,
                           predictions = NULL, native_predictions = NULL) {
@@ -147,7 +147,7 @@ new_cast_eval <- function(metrics, cv_source = FALSE,
 #'
 #' @return A `cast_cv` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_cv <- function(metrics, fold_metrics, folds,
                         k, block_method, thresholds,
                         selections = list(), screens = list(),
@@ -188,7 +188,7 @@ new_cast_cv <- function(metrics, fold_metrics, folds,
 #'
 #' @return A `cast_predict` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_predict <- function(predictions, models) {
   structure(
     list(
@@ -220,7 +220,7 @@ new_cast_predict <- function(predictions, models) {
 #'
 #' @return A `cast_result` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_result <- function(screen, fit, eval,
                             cv = NULL, predict = NULL,
                             ensemble = NULL,
@@ -267,7 +267,7 @@ new_cast_result <- function(screen, fit, eval,
 #'
 #' @return A `cast_ensemble` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_ensemble <- function(predictions, weights, method,
                               threshold, model_scores,
                               weights_fallback = FALSE,
@@ -300,7 +300,7 @@ new_cast_ensemble <- function(predictions, weights, method,
 #'
 #' @return A `cast_project` object.
 #' @keywords internal
-#' @export
+#' @noRd
 new_cast_project <- function(current, future, changes, stats) {
   structure(
     list(

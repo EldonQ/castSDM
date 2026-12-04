@@ -54,7 +54,7 @@
   r <- terra::rast(domain)[["current"]]
   writer <- .cast_raster_writer(r, path,
     c("mess_current", "mess_future", "novel_current", "novel_future"),
-    datatype = "FLT8S", overwrite = TRUE)
+    datatype = getOption("castSDM.raster_datatype", "FLT4S"), overwrite = TRUE)
   on.exit(.cast_writer_abort(writer), add = TRUE)
   reference <- .cast_mess_reference(fit$scaling$reference)
   shared <- names(reference)[vapply(names(reference), function(v)
@@ -163,7 +163,8 @@
   on.exit(terra::readStop(r), add = TRUE)
   path <- tempfile("cast-native-mask-", fileext = ".tif")
   on.exit(unlink(path), add = TRUE)
-  writer <- .cast_raster_writer(r, path, layers, datatype = "FLT8S", overwrite = TRUE)
+  writer <- .cast_raster_writer(r, path, layers,
+    datatype = getOption("castSDM.raster_datatype", "FLT4S"), overwrite = TRUE)
   on.exit(.cast_writer_abort(writer), add = TRUE)
   rows <- max(1L, as.integer(100000L/terra::ncol(r)))
   for (first in seq.int(1L, terra::nrow(r), by = rows)) {
@@ -198,7 +199,7 @@
   provenance <- comparison$provenance
   provenance$session <- NULL
   if (is.null(response_variables)) response_variables <- fit$env_vars
-  base_key <- .cast_digest(list(schema = "cast_figure_data/7", .cast_fit_identity(fit), provenance,
+  base_key <- .cast_digest(list(schema = "cast_figure_data/8", .cast_fit_identity(fit), provenance,
     comparison[c("groups", "design", "static", "domain", "clamp", "support_probs")],
     object[c("screen", "cv", "eval")], object$protocol$clamp,
     comparison$weights, comparison$threshold, comparison$threshold_sensitivity,
@@ -206,6 +207,7 @@
     .cast_code_identity(cast_response_curves), .cast_code_identity(.cast_response_predictor), .cast_code_identity(.cast_mess),
     .cast_code_identity(.cast_figure_classes), .cast_code_identity(cast_diagnose),
     .cast_code_identity(.cast_response_validation_summary),
+    .cast_code_identity(.cast_response_refit_locations),
     .cast_code_identity(.cast_diagnostic_metrics), .cast_code_identity(compute_average_precision),
     .cast_code_identity(.cast_figure_display), .cast_code_identity(.cast_figure_driver_display),
     .cast_code_identity(.cast_display_coverage)))
@@ -450,7 +452,7 @@
     attribution_supported_display = attribution_supported_display,
     displays = displays, mess_native = mess, mess_display = mess_display, range_files = classes, thresholds = thresholds,
     scenario = scenario, variables = fit$env_vars, model_names = names(fit$models),
-    response_reference_n = nrow(fit$scaling$reference),
+    coords_crs = object$protocol$coords_crs, response_reference_n = nrow(fit$scaling$reference),
     notes = if (length(notes)) do.call(rbind, notes), display_resolution = display_resolution,
     source_version = as.character(utils::packageVersion("castSDM")),
     training_version = origin$cast_version %||% NA_character_)

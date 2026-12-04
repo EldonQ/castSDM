@@ -229,11 +229,14 @@ cast_run <- function(species_data,
   if (verbose) cli::cli_h2("Select: {protocol$select_method} on the training split")
   stage_started <- Sys.time()
   selection_inputs <- list(split$train, protocol$select_method, protocol$select_vif_threshold,
+    protocol$select_cor_threshold, protocol$select_preference,
     select_var_id, select_category, select_roles, protocol$block_method, protocol$block_size, protocol$coords_crs, protocol$seed)
   screen <- stage("02_select", selection_inputs, cast_select(
     split$train,
     method = protocol$select_method,
     vif_threshold = protocol$select_vif_threshold,
+    cor_threshold = protocol$select_cor_threshold,
+    preference_order = protocol$select_preference,
     var_id = select_var_id,
     category = select_category,
     roles = select_roles,
@@ -292,6 +295,8 @@ cast_run <- function(species_data,
   stage_started <- Sys.time()
   select_args <- list(
     vif_threshold = protocol$select_vif_threshold,
+    cor_threshold = protocol$select_cor_threshold,
+    preference_order = protocol$select_preference,
     roles = select_roles,
     var_id = select_var_id, category = select_category)
   cv_inputs <- list(cv_plan$folds, response_data, split$train, protocol$select_method, select_args, protocol$models, protocol$cv_k,
@@ -335,8 +340,11 @@ cast_run <- function(species_data,
   add_receipt("04_cv", .cast_digest(cv_inputs), cv, tables = cv_tables)
   # Labels describe evidence coverage only, after every fold has fitted and
   # predicted. They never enter the environmental response calculations.
-  if (!is.null(cv$response_validation))
+  if (!is.null(cv$response_validation)) {
     cv$response_validation$observations <- split$test$presence
+    if (all(c("lon", "lat") %in% names(split$test)))
+      cv$response_validation$coordinates <- split$test[, c("lon", "lat"), drop = FALSE]
+  }
 
   if (!isTRUE(cv$complete) || any(cv$repeat_status$status != "evaluated") ||
       any(!is.finite(as.matrix(cv$oof[, paste0("HSS_", protocol$models), drop = FALSE]))))
