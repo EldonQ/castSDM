@@ -317,6 +317,7 @@
     if (verbose) cli::cli_inform("Checking reporting-scenario response maps; a verified receipt skips numerical recomputation.")
     domain <- if (!is.null(report$raster_file)) terra::rast(report$raster_file)[["current"]] else NULL
     if (!is.null(domain)) domain <- terra::ifel(is.finite(domain), 1, NA)
+    if (!is.null(prepared) && !is.null(domain)) prepared$blocks_subset_ok <- TRUE
     attribution <- .cast_attribution(fit, current, future,
       drivers = as.character(unlist(comparison$groups, use.names = FALSE)),
       weights = comparison$weights, mask = domain,

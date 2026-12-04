@@ -371,7 +371,8 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     blocks <- prepared$blocks
     # A masked cache can omit cells needed by a different requested mask.
     # Private callers without an explicit block size can adopt the verified layout.
-    compatible_mask <- is.null(prepared$mask_key) || identical(mask_key, prepared$mask_key)
+    compatible_mask <- is.null(prepared$mask_key) || identical(mask_key, prepared$mask_key) ||
+      isTRUE(prepared$blocks_subset_ok)
     cache_limit <- if (use_cached_layout) cells_budget else block_size
     if (!is.null(blocks) && (!compatible_mask || blocks$rows*terra::ncol(current) > cache_limit)) blocks <- NULL
     rows <- if (!is.null(blocks)) blocks$rows else max(1L, as.integer(block_size / terra::ncol(current)))
