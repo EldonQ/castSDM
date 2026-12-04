@@ -55,18 +55,23 @@ this threshold report \code{NA} in the attached table. Default \code{0.5}.}
 \code{\link[=cast_effect_table]{cast_effect_table()}}. Default \code{FALSE}.}
 }
 \value{
-A \code{SpatRaster} with three layers per driver (NA where any fitted
-predictor is missing or non-finite, or where the cell is masked):
-\verb{dHSS_<driver>} (signed change), \verb{absdHSS_<driver>} (magnitude), and
-\verb{support_<driver>} (1 where the cell's baseline and shifted vectors both
-lie inside the training quantile box, 0 otherwise).
+A \code{SpatRaster} with six layers per driver (NA where any fitted
+predictor is missing or non-finite):
+\verb{dHSS_<driver>} (signed change, masked outside \code{support}),
+\verb{absdHSS_<driver>} (magnitude, masked outside \code{support}),
+\verb{support_<driver>} (1 where baseline and shifted vectors both lie inside
+the marginal training quantile box, 0 otherwise),
+\verb{sd_<driver>} (paired cross-model SD across active engines),
+\verb{positivity_<driver>} (1 where baseline and shifted vectors both satisfy
+multivariate Mahalanobis positivity and marginal support, 0 otherwise), and
+\verb{effect_tier_<driver>} (3-tier credible counterfactual effect: \code{-1}
+positivity caution, \code{0} uncertain/noise-dominated, \code{1} high-confidence
+decrease, \code{2} high-confidence increase).
 
 The per-driver summary table is attached as attribute \code{effect_table}
-with the same columns as \code{\link[=cast_effect_table]{cast_effect_table()}} evaluated on the grid.
-Masking is hard: masked cells never contribute to the table means.
-Coverage is a range-extrapolation diagnostic, not a test of conditional
-positivity or causal identification; holes inside the box are not
-detected.
+(same columns as \code{\link[=cast_effect_table]{cast_effect_table()}}) and tier shares as attribute
+\code{credibility}. Masking is hard: masked cells never contribute to the
+table means.
 }
 \description{
 Changes each driver by a single raw-unit shift across every valid

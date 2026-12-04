@@ -3,7 +3,7 @@
 # Single-shift contrast: one raw-unit shift per driver, signed delta, paired
 # model averaging BEFORE any absolute value (per-engine abs would measure
 # disagreement, not the ensemble effect).
-.effect_predictions <- function(fit, X, driver, step, base = NULL, weights = NULL, clamp = FALSE) {
+.effect_predictions_detail <- function(fit, X, driver, step, base = NULL, weights = NULL, clamp = FALSE) {
   models <- if (is.null(weights)) names(fit$models) else names(weights)
   if (!length(models)) cli::cli_abort("No fitted models available.")
   if (length(step) != 1L || !is.finite(step) || step == 0) {
@@ -16,9 +16,21 @@
   if (is.null(base)) base <- context$predict()
   cf <- context$predict(driver)
   delta <- cf - base
+  bad <- rowSums(!is.finite(delta)) > 0L
   value <- as.numeric(delta %*% weights)
-  value[rowSums(!is.finite(delta)) > 0L] <- NA_real_
-  value
+  value[bad] <- NA_real_
+  sd <- .ensemble_rowsd(delta)
+  sd[bad] <- NA_real_
+  signs <- .cast_sign_values(lapply(seq_len(ncol(delta)), function(j) matrix(delta[, j], ncol = 1L)))
+  agree <- signs$agreement[, 1L]
+  conflict <- signs$conflict[, 1L]
+  agree[bad] <- NA_real_
+  conflict[bad] <- NA_real_
+  list(mean = value, sd = sd, sign_agreement = agree, sign_conflict = conflict)
+}
+
+.effect_predictions <- function(fit, X, driver, step, base = NULL, weights = NULL, clamp = FALSE) {
+  .effect_predictions_detail(fit, X, driver, step, base = base, weights = weights, clamp = clamp)$mean
 }
 
 # Resolve one raw-unit shift per driver. Accepts a single unnamed numeric
@@ -273,18 +285,23 @@ print.cast_effect_table <- function(x, ...) {
 #' @param clamp Clamp raw predictors to fitted training ranges, as in
 #'   [cast_effect_table()]. Default `FALSE`.
 #'
-#' @return A `SpatRaster` with three layers per driver (NA where any fitted
-#'   predictor is missing or non-finite, or where the cell is masked):
-#'   `dHSS_<driver>` (signed change), `absdHSS_<driver>` (magnitude), and
-#'   `support_<driver>` (1 where the cell's baseline and shifted vectors both
-#'   lie inside the training quantile box, 0 otherwise).
+#' @return A `SpatRaster` with six layers per driver (NA where any fitted
+#'   predictor is missing or non-finite):
+#'   `dHSS_<driver>` (signed change, masked outside `support`),
+#'   `absdHSS_<driver>` (magnitude, masked outside `support`),
+#'   `support_<driver>` (1 where baseline and shifted vectors both lie inside
+#'   the marginal training quantile box, 0 otherwise),
+#'   `sd_<driver>` (paired cross-model SD across active engines),
+#'   `positivity_<driver>` (1 where baseline and shifted vectors both satisfy
+#'   multivariate Mahalanobis positivity and marginal support, 0 otherwise), and
+#'   `effect_tier_<driver>` (3-tier credible counterfactual effect: `-1`
+#'   positivity caution, `0` uncertain/noise-dominated, `1` high-confidence
+#'   decrease, `2` high-confidence increase).
 #'
 #'   The per-driver summary table is attached as attribute `effect_table`
-#'   with the same columns as [cast_effect_table()] evaluated on the grid.
-#'   Masking is hard: masked cells never contribute to the table means.
-#'   Coverage is a range-extrapolation diagnostic, not a test of conditional
-#'   positivity or causal identification; holes inside the box are not
-#'   detected.
+#'   (same columns as [cast_effect_table()]) and tier shares as attribute
+#'   `credibility`. Masking is hard: masked cells never contribute to the
+#'   table means.
 #' @export
 cast_effect_map <- function(fit, current_stack, drivers = NULL,
                             shift = NULL, shift_type = "raw",
@@ -324,6 +341,7 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
 
   ref <- tryCatch(.cast_reference(fit, env_vars), error = function(e) NULL)
   bounds <- if (!is.null(ref)) .cast_support_bounds(ref, support_probs) else NULL
+  pos_params <- .cast_positivity_params(ref)
   # Degenerate bounds (no finite training values) leave coverage unknown:
   # nothing is counted as supported and every driver masks.
   bounds_ok <- !is.null(bounds) &&
@@ -334,7 +352,8 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
   nr <- terra::nrow(current_stack)
   ncl <- terra::ncol(current_stack)
   layer_names <- c(sprintf("dHSS_%s", drivers), sprintf("absdHSS_%s", drivers),
-                   sprintf("support_%s", drivers))
+                   sprintf("support_%s", drivers), sprintf("sd_%s", drivers),
+                   sprintf("positivity_%s", drivers), sprintf("effect_tier_%s", drivers))
   if (is.null(filename)) filename <- tempfile("cast_effect_", fileext = ".tif")
   if (!overwrite && file.exists(filename)) cli::cli_abort("Effect-map output already exists; choose a new filename or overwrite = TRUE.")
   writer <- .cast_raster_writer(current_stack, filename, layer_names,
@@ -342,6 +361,7 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
   on.exit(.cast_writer_abort(writer), add = TRUE)
   sum_signed <- sum_abs <- stats::setNames(rep(0, length(drivers)), drivers)
   n_supported <- stats::setNames(rep(0, length(drivers)), drivers)
+  cred_accs <- stats::setNames(lapply(drivers, function(...) .cast_credibility_accumulator()), drivers)
   n_complete <- 0
   starts <- seq(1L, nr, by = block_rows)
   for (b in seq_along(starts)) {
@@ -360,6 +380,7 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
     # name also avoids copying the whole block on each intervention step.
     Xi <- as.data.frame(X[ok, , drop = FALSE], check.names = FALSE)
     n_complete <- n_complete + nrow(Xi)
+    pos_base <- .cast_positivity_inside(pos_params, Xi)
     coverage <- lapply(drivers, function(v) {
       if (bounds_ok) {
         as.logical(.cast_support_rows(Xi, v, steps[[v]], bounds)[, 1L])
@@ -377,19 +398,39 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
     for (v in drivers) {
       covered <- coverage[[v]]
       k <- !is.na(covered) & covered
-      delta <- rep(NA_real_, nrow(Xi))
-      if (any(k)) delta[k] <- .effect_predictions(fit, Xi[k, , drop = FALSE], v,
-        steps[[v]], base[k, , drop = FALSE], weights, clamp)
+      delta <- sd_v <- agree_v <- conflict_v <- rep(NA_real_, nrow(Xi))
+      if (any(k)) {
+        det <- .effect_predictions_detail(fit, Xi[k, , drop = FALSE], v,
+          steps[[v]], base[k, , drop = FALSE], weights, clamp)
+        delta[k] <- det$mean
+        sd_v[k] <- det$sd
+        agree_v[k] <- det$sign_agreement
+        conflict_v[k] <- det$sign_conflict
+      }
       covered[!is.finite(delta) & !is.na(covered)] <- FALSE
-      s <- rep(NA_real_, nrow(block))
-      a <- rep(NA_real_, nrow(block))
-      cvg <- rep(NA_real_, nrow(block))
+      Xi_shift <- Xi
+      Xi_shift[[v]] <- Xi_shift[[v]] + steps[[v]]
+      pos_ok <- pos_base & .cast_positivity_inside(pos_params, Xi_shift) & (!is.na(covered) & covered)
+      # Cells outside marginal support/positivity still receive tier = -1
+      tier_v <- rep(-1, nrow(Xi))
+      if (any(pos_ok)) {
+        tier_v[pos_ok] <- .cast_effect_tier(delta[pos_ok], sd_v[pos_ok],
+          rep(TRUE, sum(pos_ok)), agree_v[pos_ok], conflict_v[pos_ok])
+      }
+      .cast_credibility_accumulate(cred_accs[[v]], tier_v)
+      s <- a <- cvg <- sd_col <- pos_col <- tier_col <- rep(NA_real_, nrow(block))
       s[ok] <- ifelse(covered, delta, NA_real_)
       a[ok] <- ifelse(covered, abs(delta), NA_real_)
       cvg[ok] <- as.numeric(covered)
+      sd_col[ok] <- ifelse(covered, sd_v, NA_real_)
+      pos_col[ok] <- as.numeric(pos_ok)
+      tier_col[ok] <- tier_v
       block[, paste0("dHSS_", v)] <- s
       block[, paste0("absdHSS_", v)] <- a
       block[, paste0("support_", v)] <- cvg
+      block[, paste0("sd_", v)] <- sd_col
+      block[, paste0("positivity_", v)] <- pos_col
+      block[, paste0("effect_tier_", v)] <- tier_col
       sum_signed[[v]] <- sum_signed[[v]] + sum(s[is.finite(s)])
       sum_abs[[v]] <- sum_abs[[v]] + sum(a[is.finite(a)])
       n_supported[[v]] <- n_supported[[v]] + sum(covered, na.rm = TRUE)
@@ -415,7 +456,14 @@ cast_effect_map <- function(fit, current_stack, drivers = NULL,
       stringsAsFactors = FALSE)
   }))
   rownames(tab) <- NULL
+  cred_tab <- do.call(rbind, lapply(drivers, function(v) {
+    d <- .cast_credibility_summary(cred_accs[[v]])
+    d$driver <- v
+    d[, c("driver", setdiff(names(d), "driver")), drop = FALSE]
+  }))
+  rownames(cred_tab) <- NULL
   attr(res, "effect_table") <- tab
+  attr(res, "credibility") <- cred_tab
   attr(res, "steps") <- steps
   attr(res, "support_probs") <- support_probs
   attr(res, "min_support") <- min_support

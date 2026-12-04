@@ -171,7 +171,8 @@
   # worker is resident. No scientific input or prediction policy changes.
   if (!is.null(cluster) && !is.null(blocks)) {
     initialize <- function(state) {
-      assign(".cast_baseline_state", state, envir = .GlobalEnv)
+      env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+      env$baseline_state <- state
       NULL
     }
     environment(initialize) <- baseenv()
@@ -182,11 +183,15 @@
     })
     parallel::clusterCall(cluster, initialize, list(fit = worker_fit, blocks = blocks,
       weights = weights, clamp = clamp, gam_current = gam_current, threads = threads))
-    cleanup <- function() rm(list = ".cast_baseline_state", envir = .GlobalEnv)
+    cleanup <- function() {
+      env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+      if (exists("baseline_state", envir = env, inherits = FALSE)) rm(list = "baseline_state", envir = env)
+      NULL
+    }
     environment(cleanup) <- baseenv()
     on.exit(parallel::clusterCall(cluster, cleanup), add = TRUE)
     task <- function(job) {
-      state <- get(".cast_baseline_state", envir = .GlobalEnv)
+      state <- utils::getFromNamespace(".cast_worker_env", "castSDM")$baseline_state
       options(castSDM.predict_threads = state$threads)
       saved <- utils::getFromNamespace(".cast_compare_current_block", "castSDM")(
         state$blocks, job$row, job$count)

@@ -79,10 +79,27 @@ cast_plot_effect_map <- function(path, layer, title, legend, signed = FALSE,
   } else {
     stretch_note <- NULL
   }
-  binary <- identical(method, "near") && !signed &&
-    identical(as.numeric(limits), c(0, 1)) && all(finite %in% c(0, 1))
-  if (binary) df$val <- factor(df$val, levels = c(0, 1))
-  scale_fn <- if (binary) {
+  is_tier <- identical(method, "near") && !signed &&
+    (is.character(layer) && grepl("^effect_tier($|_)", layer)) &&
+    all(finite %in% c(-1, 0, 1, 2))
+  binary <- !is_tier && identical(method, "near") && !signed &&
+    (identical(as.numeric(limits), c(0, 1)) ||
+     (is.character(layer) && grepl("^(support|positivity)($|_)", layer))) &&
+    all(finite %in% c(0, 1))
+  if (is_tier) {
+    df$val <- factor(df$val, levels = c(-1, 0, 1, 2))
+  } else if (binary) {
+    df$val <- factor(df$val, levels = c(0, 1))
+  }
+  scale_fn <- if (is_tier) {
+    function(guide) ggplot2::scale_fill_manual(
+      values = c(`-1` = "#F4A582", `0` = "#DFE4EA", `1` = "#B35806", `2` = "#2166AC"),
+      breaks = c("-1", "0", "1", "2"),
+      labels = c("Positivity caution (AOA)", "Uncertain / noise-dominated",
+                 "High-confidence decrease", "High-confidence increase"),
+      drop = FALSE, na.value = NA, name = legend,
+      guide = if (identical(guide, "none")) "none" else "legend")
+  } else if (binary) {
     function(guide) ggplot2::scale_fill_manual(
       values = c(`0` = "#EDF2F4", `1` = "#0B3D5C"),
       breaks = c("0", "1"), labels = c("Outside", "Inside"), drop = FALSE,

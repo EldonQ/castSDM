@@ -458,17 +458,21 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
       initialize <- function(s) {
         e <- list2env(s, parent = emptyenv())
         e$future_r <- NULL
-        assign(".cast_attr_state", e, envir = .GlobalEnv)
+        env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+        env$attr_state <- e
         NULL
       }
       initialize <- utils::removeSource(initialize); environment(initialize) <- baseenv()
       parallel::clusterCall(cluster, initialize, worker_state)
-      cleanup <- function() if (exists(".cast_attr_state", envir = .GlobalEnv, inherits = FALSE))
-        rm(list = ".cast_attr_state", envir = .GlobalEnv)
+      cleanup <- function() {
+        env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+        if (exists("attr_state", envir = env, inherits = FALSE)) rm(list = "attr_state", envir = env)
+        NULL
+      }
       cleanup <- utils::removeSource(cleanup); environment(cleanup) <- baseenv()
       on.exit(try(parallel::clusterCall(cluster, cleanup), silent = TRUE), add = TRUE)
       worker_task <- function(job) {
-        st <- get(".cast_attr_state", envir = .GlobalEnv)
+        st <- utils::getFromNamespace(".cast_worker_env", "castSDM")$attr_state
         options(castSDM.predict_threads = st$threads)
         utils::getFromNamespace(".cast_attribution_worker_block", "castSDM")(
           st, job$row, job$count, job$active)

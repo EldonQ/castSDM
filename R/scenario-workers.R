@@ -1,5 +1,8 @@
 # AI-assisted maintenance (2026-11-08); scope and verification: inst/AI_ASSISTANCE.md.
 # Worker bootstrap transports values; compatibility is checked in the caller.
+# Worker-local state store (keeps worker .GlobalEnv untouched for CRAN compliance).
+.cast_worker_env <- new.env(parent = emptyenv())
+
 .cast_compare_worker_identity <- function() {
   ns <- asNamespace("castSDM")
   list(version = as.character(getNamespaceVersion(ns)),

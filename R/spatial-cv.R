@@ -476,14 +476,15 @@ cast_cv <- function(data,
           fold_threads = fold_threads
         )
         init_cv <- function(s) {
-          assign(".cast_cv_state", s, envir = .GlobalEnv)
+          env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+          env$cv_state <- s
           NULL
         }
         init_cv <- utils::removeSource(init_cv)
         environment(init_cv) <- baseenv()
         parallel::clusterCall(cl, init_cv, state)
         worker_fn <- function(fold_i) {
-          s <- get(".cast_cv_state", envir = .GlobalEnv)
+          s <- utils::getFromNamespace(".cast_worker_env", "castSDM")$cv_state
           utils::getFromNamespace(".cast_cv_worker_fold", "castSDM")(s, fold_i)
         }
         worker_fn <- utils::removeSource(worker_fn)

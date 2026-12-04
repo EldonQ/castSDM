@@ -1,72 +1,144 @@
 ---
-title: "Getting started with castSDM"
+title: "Counterfactual Spatial Effect Maps with castSDM"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Getting started with castSDM}
+  %\VignetteIndexEntry{Counterfactual Spatial Effect Maps with castSDM}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(eval = FALSE, collapse = TRUE, comment = "#>")
+has_deps <- all(vapply(
+  c("terra", "ranger", "maxnet", "mgcv"),
+  requireNamespace, logical(1), quietly = TRUE
+))
+knitr::opts_chunk$set(
+  eval = has_deps,
+  collapse = TRUE,
+  comment = "#>"
+)
 ```
 
-## Use a real case
+`castSDM` is a general-purpose species distribution modeling (SDM) toolkit
+focused on **auditable counterfactual spatial effect maps**. Given a fitted
+ensemble (Random Forest, MaxEnt, GAM), it compares baseline and scenario or
+single-shift environmental grids with frozen model weights and maps three
+linked diagnostics:
 
-Examples require a completed real-data case. Set `CAST_REAL_CASE` to its directory.
-The vignette build does not create measurements, labels or artificial scenarios.
+1. **Counterfactual suitability effect** ($\Delta(s) = \hat{f}(X_1(s)) - \hat{f}(X_0(s))$);
+2. **Multivariate positivity (AOA)** via regularized Mahalanobis training
+   overlap combined with marginal support; and
+3. **Three-tier credible effect classification** (`effect_tier`): high-confidence
+   increase/decrease (in-positivity, cross-model directional agreement, and
+   $|\Delta(s)| > \text{SD}(s)$), uncertain/noise-dominated, and positivity
+   caution (extrapolation).
 
-```{r case}
+## 1. Load the bundled real-data example
+
+`castSDM` ships a compact real-data fixture (`inst/extdata/schizothoracinae`)
+built from public SchiSOFT occurrence records (CC BY 4.0) and CHELSA v2.1
+current (1981--2010) and SSP585 (2071--2100) bioclimatic layers (CC0 1.0).
+
+```{r load-data}
 library(castSDM)
-case_dir <- Sys.getenv("CAST_REAL_CASE")
-run <- readRDS(file.path(case_dir, "training", "result.rds"))
-split <- readRDS(file.path(case_dir, "training", "stages", "01_prepare.rds"))
-comparison <- readRDS(file.path(case_dir, "comparison", "comparison.rds"))
+library(terra)
+
+ext_dir <- system.file("extdata/schizothoracinae", package = "castSDM")
+ex <- readRDS(file.path(ext_dir, "records.rds"))
+train_df <- ex$data[ex$partition == "train", c("presence", ex$variables)]
+current_r <- rast(file.path(ext_dir, "current.tif"))
+future_r  <- rast(file.path(ext_dir, "future.tif"))
 ```
 
-## Screen and fit
+## 2. Screen predictors and fit a frozen ensemble
 
-The default uses preference-ordered collinearity screening (`|r| <= 0.7`, `VIF <= 5`)
-inside every training fold (Dormann et al. 2013; Benito 2024), with `"collinear_bic"`
-available for compact, low-concurvity models on high-dimensional predictor pools.
+Default screening uses preference-ordered collinearity pruning (`|r| <= 0.7`,
+`VIF <= 5`; Dormann et al. 2013; Benito 2024) ranked by univariate linear +
+quadratic binomial BIC, with `"collinear_bic"` adding a compact conditional BIC
+pass. Supplying `preference_order` prioritizes target scenario predictors ahead
+of correlated static proxies without order bias.
 
-```{r selection}
-selection <- cast_select(split$train, method = "collinear_bic")
-fit <- cast_fit(split$train, screen = selection,
-  models = c("rf", "maxent", "gam"), maxent_classes = "lq", gam_backend = "bam")
+```{r fit-models}
+screen <- cast_select(train_df, method = "collinear", env_vars = ex$variables,
+                      verbose = FALSE)
+fit <- cast_fit(
+  train_df,
+  env_vars = screen$selected,
+  models = c("rf", "maxent", "gam"),
+  rf_ntree = 200L,
+  maxent_classes = "lq",
+  gam_backend = "bam",
+  seed = 42L,
+  verbose = FALSE
+)
 ```
 
-For a new full analysis, initialise the workflow with actual source paths through
-`cast_workflow()`, or open the no-code setup form with `cast_app()`. Review its
-input checks before clicking Run. Future scenarios use real CHELSA ensemble-mean
-climate; nonclimate predictors are held current. Scenario mean climate does not
-represent between-GCM uncertainty.
+## 3. Paired counterfactual scenario comparison with positivity and tiers
 
-## Explain and inspect
+`cast_compare()` freezes the fitted ensemble and evaluates `current_r` against
+one or more future scenario stacks, writing continuous effects, cross-model
+spread (`sd_joint_change`), `positivity`, and `effect_tier` in bounded-memory
+float32 ZSTD GeoTIFF blocks.
 
-```{r inspect}
-cast_app(case_dir)
-cast_diagnose(run, comparison)
+```{r scenario-compare}
+w <- setNames(rep(1 / length(fit$models), length(fit$models)), names(fit$models))
+cmp <- cast_compare(
+  fit,
+  current = current_r,
+  future = list(ssp585_2071_2100 = future_r),
+  groups = list(climate = fit$env_vars),
+  weights = w,
+  output_dir = tempfile("cast_vignette_cmp_"),
+  verbose = FALSE
+)
+
+cmp$summary[, c("scenario", "component", "mean", "mean_abs", "mean_model_sd")]
+cmp$credibility[, c("scenario", "share_confident_total", "share_uncertain",
+                    "share_positivity_caution")]
 ```
 
-Select an imported scenario, inspect environment-response summaries, and request
-one factor map. Explicit hypothetical shifts are in original units and show the
-observed training range. No intervention magnitude is generated automatically.
-The interface displays driver-only and retained responses, marginal support,
-and agreement between engines. These are fitted suitability responses, not
-identified ecological causal effects or occurrence probabilities.
+## 4. Single-driver interventional effect maps
 
-If no fitted predictor changes, the program reports that the model cannot
-assess the supplied changes. Identical predictions do not prove ecological
-stability. Current predictions and observed response profiles remain available.
+To isolate a unit intervention `do(X_j = X_j + shift)` while holding all other
+fitted predictors fixed, use `cast_effect_map()`. It returns six layers per
+driver (`dHSS_`, `absdHSS_`, `support_`, `sd_`, `positivity_`, and
+`effect_tier_`) along with per-driver summary tables.
 
-## Complete publication outputs
+```{r single-shift}
+drv <- fit$env_vars[1L]
+eff <- cast_effect_map(
+  fit,
+  current_stack = current_r,
+  drivers = drv,
+  shift = 0.5,
+  shift_type = "sd",
+  verbose = FALSE
+)
 
-```{r figures}
-cast_figures(run, comparison, output_dir = file.path(case_dir, "figures"),
-  include = "all")
+attr(eff, "effect_table")
+attr(eff, "credibility")
 ```
 
-Keep actual predictor stacks available for per-factor maps and native-grid MESS,
-or reuse their verified saved products. Complete selection/inclusion catalogues
-are paginated; overview plots are not an alternative to the full source tables.
+Saved layers can be plotted directly with `cast_plot_effect_map()` using
+`basemap = "world"` (default, auto-zoomed to data extent), `"china"`, or
+`"none"`:
+
+```{r plot-effect, eval=FALSE}
+cast_plot_effect_map(
+  terra::sources(eff)[1L],
+  layer = paste0("effect_tier_", drv),
+  title = paste("Credible effect tier (+0.5 SD", drv, ")"),
+  legend = "Effect tier",
+  method = "near",
+  basemap = "none"
+)
+```
+
+## 5. Full multi-scenario workflows
+
+For regional or national 1-km studies with spatial block cross-validation,
+automatic hold-out evaluation, parallel scenario execution, and publication-ready
+figures, use `cast_run()`, `cast_figures()`, `cast_workflow()`, or the
+interactive explorer `cast_app()`. Contrasts estimate model-implied
+counterfactual suitability effects conditional on the selected predictors and
+empirical support overlap.

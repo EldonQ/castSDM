@@ -35,6 +35,20 @@ test_that("actual raster and table contrasts agree and resume without recomputat
   }
 })
 
+test_that("cast_effect_map writes positivity, sd, and 3-tier effect_tier layers", {
+  fit <- real_fit(); grids <- real_grids(); x <- real_case()
+  drv <- x$variables[1L]
+  ef <- cast_effect_map(fit, grids$current, drivers = drv, shift = 0.5, shift_type = "sd",
+    verbose = FALSE)
+  expect_true(all(paste0(c("dHSS_", "absdHSS_", "support_", "sd_", "positivity_", "effect_tier_"), drv) %in%
+    names(ef)))
+  cred <- attr(ef, "credibility")
+  expect_true(is.data.frame(cred) && nrow(cred) == 1L && identical(cred$driver, drv))
+  vals <- terra::values(ef[[paste0("effect_tier_", drv)]], mat = FALSE)
+  vals <- vals[is.finite(vals)]
+  expect_true(all(vals %in% c(-1, 0, 1, 2)))
+})
+
 test_that("observed range is the default support policy and central tails remain explicit", {
   fit <- real_fit(); grids <- real_grids(); x <- real_case()
   w <- setNames(rep(1/length(fit$models), length(fit$models)), names(fit$models))
