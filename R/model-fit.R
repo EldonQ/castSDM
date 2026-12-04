@@ -59,7 +59,8 @@
 #'   clamps predictions internally; clamping to the training range is a
 #'   package-level decision (see [cast_predict()] and
 #'   [cast_ensemble_raster()], argument `clamp`).
-#' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with thin-plate splines.
+#' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with cubic regression
+#'   splines (`bs = "cr"`, automatic thin-plate fallback for tied covariates).
 #'
 #' ## Hyperparameter grids (`tune = TRUE`)
 #' Small default grids, informed by the reference SDM toolkits (biomod2,
@@ -417,8 +418,12 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
       pred_terms <- vapply(seq_len(ncol(X)), function(i) {
         v <- X[, i]
         nm <- qname(colnames(X)[i])
-        if (is.numeric(v) && length(unique(v)) >= 8L)
-          sprintf("s(%s, k = 5)", nm) else nm
+        if (is.numeric(v) && length(unique(v)) >= 8L) {
+          knots_ok <- length(unique(stats::quantile(
+            v, probs = seq(0, 1, length.out = 5L), na.rm = TRUE
+          ))) >= 5L
+          if (knots_ok) sprintf("s(%s, k = 5, bs = 'cr')", nm) else sprintf("s(%s, k = 5)", nm)
+        } else nm
       }, character(1))
       f <- stats::as.formula(
         paste("presence ~", paste(pred_terms, collapse = " + ")),

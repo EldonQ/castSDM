@@ -238,6 +238,19 @@ run_species <- function(cfg, design_only = FALSE) {
     message("Validation design ready: ", out, ". No models fitted or scenarios projected.")
     return(invisible(out))
   }
+  if (is.null(p$select_preference) && isTRUE(cfg$prioritize_scenario_predictors)) {
+    dyn_pref <- if (manifest) {
+      intersect(unique(future$layer), meta$layer)
+    } else if ("future_policy" %in% names(meta)) {
+      meta$layer[meta$future_policy != "static"]
+    } else character()
+    if (length(dyn_pref)) {
+      p$select_preference <- dyn_pref
+      message("Scenario-prioritized collinear screening: prioritizing ", length(dyn_pref),
+        " dynamic scenario predictors ahead of correlated static proxies ",
+        "(set prioritize_scenario_predictors = FALSE for agnostic screening).")
+    }
+  }
   result <- timed("training_validation", castSDM::cast_run(matched$data, prepared = matched$split, protocol = p,
     select_var_id = stats::setNames(meta$construct_id, meta$layer),
     select_category = stats::setNames(meta$group, meta$layer),

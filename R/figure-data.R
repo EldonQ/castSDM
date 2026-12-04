@@ -93,7 +93,10 @@
 .cast_figure_display <- function(paths, output, resolution = .02, layers = NULL,
     references = NULL, shared_key = NULL) {
   stack <- if (inherits(paths, "SpatRaster")) paths else do.call(c, lapply(paths, terra::rast))
-  if (!is.null(layers)) stack <- stack[[layers]]
+  if (!is.null(layers)) {
+    present <- intersect(layers, names(stack))
+    if (length(present)) stack <- stack[[present]]
+  }
   if (is.null(references)) references <- stats::setNames("full_domain", names(stack)[1L])
   cache <- getOption("castSDM.figure_display_cache")
   template_key <- paste0("template_", .cast_digest(list(terra::crs(stack),
@@ -108,10 +111,10 @@
   shared_layers <- intersect(grep("^current($|_)|^common_support$", names(stack), value = TRUE),
     if (!is.null(shared)) names(terra::rast(shared$path)) else names(stack))
   if (!is.null(shared)) stack <- stack[[setdiff(names(stack), shared_layers)]]
-  discrete <- grepl("^support|common_support|^range_class|^novel_|^sign_|^context_direction_", names(stack))
+  discrete <- grepl("^support|common_support|^positivity$|^effect_tier$|^range_class|^novel_|^sign_|^context_direction_", names(stack))
   # The saved model rasters are never resampled or overwritten. These files
   # are a declared display-only grid, shared by the PNG/PDF panels.
-  support <- grepl("^support|^common_support|^novel_", names(stack))
+  support <- grepl("^support|^common_support|^positivity$|^novel_", names(stack))
   continuous <- if (any(!discrete)) terra::project(stack[[which(!discrete)]], template, method = "average")
   categorical <- if (any(discrete & !support)) terra::project(stack[[which(discrete & !support)]], template, method = "mode")
   # Preserve mixed support explicitly. A coarse support flag must never mask
@@ -318,7 +321,7 @@
       drivers = as.character(unlist(comparison$groups, use.names = FALSE)),
       weights = comparison$weights, mask = domain,
       clamp = object$protocol$clamp %||% FALSE, support_probs = comparison$support_probs %||% c(.01, .99),
-      resources = resources, block_size = 250000L,
+      resources = resources,
       overwrite = TRUE, diagnostics = TRUE, prepared = prepared,
       filename = if (!is.null(domain)) file.path(directory, "driver_attribution.tif"))
   }
@@ -512,8 +515,8 @@
       any(grepl("^[SDE]_", include))) return(NULL)
   has <- function(id) any(grepl(paste0("^", id, "(_|$)"), include))
   report <- character()
-  if ("core" %in% include || has("02")) report <- c(report, "current", "joint", "joint_change")
-  if ("core" %in% include || has("04")) report <- c(report, "support", "sd_joint_change")
+  if ("core" %in% include || has("02")) report <- c(report, "current", "joint", "joint_change", "effect_tier")
+  if ("core" %in% include || has("04")) report <- c(report, "support", "positivity", "sd_joint_change")
   if (has("05")) report <- c(report, "climate_main", "lulc_main", "interaction")
   if (has("08")) report <- c(report, "range_class", "range_class_supported", "range_class_common_support")
   future <- if (has("10")) "joint" else character()

@@ -84,18 +84,28 @@
   if (!nrow(d)) return(ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0,
     label = "Unassessed: no finite eligible cells", size = 2.5) +
     ggplot2::labs(title = title) + ggplot2::theme_void())
-  categorical <- kind %in% c("range", "support", "novelty", "conflict", "context")
+  categorical <- kind %in% c("range", "support", "positivity", "effect_tier", "novelty", "conflict", "context")
   subtitle <- NULL
   if (categorical) {
-    levels <- if (kind == "range") c(-1, 0, 1, 2) else if (kind == "context") c(-1, 0, 1, 2, 3) else
-      if (kind == "support") c(0, 1, 2) else c(0, 1)
+    levels <- if (kind == "range") c(-1, 0, 1, 2) else if (kind == "effect_tier") c(-1, 0, 1, 2) else
+      if (kind == "context") c(-1, 0, 1, 2, 3) else
+      if (kind %in% c("support", "positivity")) c(0, 1, 2) else c(0, 1)
     support_labels <- if (identical(legend, "Observed range"))
       c("Outside observed range", "Inside observed range", "Mixed native cells") else
       c("Outside quantile box", "Inside quantile box", "Mixed native cells")
-    labels <- switch(kind, context = c("Consistent decrease", "No response", "Consistent increase", "Opposite signs", "One background zero"), range = c("Loss", "Stable absent", "Gain", "Stable present"),
+    labels <- switch(kind,
+      context = c("Consistent decrease", "No response", "Consistent increase", "Opposite signs", "One background zero"),
+      range = c("Loss", "Stable absent", "Gain", "Stable present"),
+      effect_tier = c("Positivity caution (AOA)", "Uncertain / noise-dominated",
+        "High-confidence decrease", "High-confidence increase"),
+      positivity = c("Outside multivariate AOA", "Inside multivariate positivity", "Mixed native cells"),
       support = support_labels, novelty = c("Within observed range", "Novel (MESS < 0)"),
       conflict = c("No opposite signs", "Positive/negative conflict"))
-    colors <- switch(kind, context = c("#B35806", "#EDF2F4", "#2166AC", "#7B3294", "#999999"), range = c("#CB4335", "#F2F2F2", "#2E9E5B", "#2E86C1"),
+    colors <- switch(kind,
+      context = c("#B35806", "#EDF2F4", "#2166AC", "#7B3294", "#999999"),
+      range = c("#CB4335", "#F2F2F2", "#2E9E5B", "#2E86C1"),
+      effect_tier = c("#F4A582", "#DFE4EA", "#B35806", "#2166AC"),
+      positivity = c("#F4A582", "#0B3D5C", "#999999"),
       support = c("#F4A582", "#0B3D5C", "#999999"), novelty = c("#EDF2F4", "#0B3D5C"),
       conflict = c("#EDF2F4", "#B35806"))
     d$value <- factor(d$value, levels = levels, labels = labels)
@@ -282,18 +292,32 @@
     p <- plot(cv, lon = info$lon, lat = info$lat, basemap = basemap, metric = "auc")
     p & .cast_figure_theme()
   }, 100, !is.null(data$cv))
+  has_tier <- !is.null(path) && "effect_tier" %in% names(terra::rast(path))
   add("02_habitat_change", function() {
     plots <- list(map("current", limits = suitability_limits()), map("joint", limits = suitability_limits()),
       map("joint_change", kind = "signed", legend = "Future - current"))
+    cred_note <- NULL
+    if (has_tier) {
+      plots[[4L]] <- map("effect_tier", "Credible counterfactual effect", kind = "effect_tier",
+        legend = "Effect tier")
+      if (is.data.frame(cmp$credibility)) {
+        cr <- cmp$credibility[cmp$credibility$scenario == report, , drop = FALSE]
+        if (nrow(cr)) cred_note <- sprintf(
+          "Credible tiers: %.1f%% high-confidence (%.1f%% increase, %.1f%% decrease), %.1f%% uncertain/noise-dominated, %.1f%% positivity caution.",
+          100 * cr$share_confident_total[1L], 100 * cr$share_confident_increase[1L],
+          100 * cr$share_confident_decrease[1L], 100 * cr$share_uncertain[1L],
+          100 * cr$share_positivity_caution[1L])
+      }
+    }
     change <- cmp$summary[cmp$summary$scenario == report & cmp$summary$component == "joint_change", ]
     magnitude <- if (length(change$mean_abs) == 1L && is.finite(change$mean_abs))
       sprintf("Mean absolute change per native cell is %.4g.", change$mean_abs)
-    patchwork::wrap_plots(plots, ncol = 3) + .cast_figure_annotation(
-      if (!length(unlist(cmp$groups, use.names = FALSE))) "No changing predictor in the fitted model" else "Predicted environmental suitability change",
+    patchwork::wrap_plots(plots, ncol = if (has_tier) 2 else 3) + .cast_figure_annotation(
+      if (!length(unlist(cmp$groups, use.names = FALSE))) "No changing predictor in the fitted model" else "Counterfactual habitat change and credible effect tiers",
       paste(c(paste0("Reporting scenario: ", report, ". Current and future share a suitability scale."),
-        "The difference map shows all paired predictions.", magnitude,
-        "See the environmental-coverage and model-disagreement panels for interpretation."), collapse = " "))
-  }, 100, !is.null(path))
+        magnitude, cred_note,
+        "High-confidence cells satisfy multivariate positivity, cross-model directional agreement, and |delta| > cross-model SD."), collapse = " "))
+  }, if (has_tier) 118 else 76, !is.null(path))
   add("03_environmental_driver", function() {
     common <- !is.null(att$common_summary)
     source <- if (common) data$attribution_supported_display else data$attribution_display
@@ -333,15 +357,23 @@
       if (is.null(att) && !any(data$notes$product == "03_environmental_driver"))
         "On demand. Select an environmental variable in Shiny or request figure 03 through the replot entry." else
         "The supported response map needs raw scenario predictors and a nonempty common coverage domain.")
+  has_pos <- !is.null(path) && "positivity" %in% names(terra::rast(path))
   add("04_support_and_disagreement", function() {
     range_support <- is.data.frame(cmp$support_scope) && nrow(cmp$support_scope) &&
       all(cmp$support_scope$criterion == "observed_training_range")
-    support_title <- if (range_support) "Training observed range" else "Training quantile envelope"
-    support_legend <- if (range_support) "Observed range" else "Quantile envelope"
-    support_note <- if (range_support)
-      "The observed training range screens marginal extrapolation; it does not establish joint support or AOA." else
-      "The central marginal-quantile envelope screens tails on raw inputs; outside it need not mean outside observed training ranges."
-    plots <- list(map("support", support_title, "support", legend = support_legend),
+    if (has_pos) {
+      support_panel <- map("positivity", "Multivariate positivity (AOA)", "positivity",
+        legend = "Multivariate positivity")
+      support_note <- "Multivariate positivity combines regularized Mahalanobis overlap (Tukey upper fence in training predictor space) with marginal support across current and future environments."
+    } else {
+      support_title <- if (range_support) "Training observed range" else "Training quantile envelope"
+      support_legend <- if (range_support) "Observed range" else "Quantile envelope"
+      support_panel <- map("support", support_title, "support", legend = support_legend)
+      support_note <- if (range_support)
+        "The observed training range screens marginal extrapolation; it does not establish joint support or AOA." else
+        "The central marginal-quantile envelope screens tails on raw inputs; outside it need not mean outside observed training ranges."
+    }
+    plots <- list(support_panel,
       map("sd_joint_change", "Paired cross-model disagreement", limits = .cast_figure_bound(path, "sd_joint_change"),
         legend = "SD of change"))
     refit_note <- NULL
@@ -359,10 +391,10 @@
           100*row$reference_all_agree_fraction, 100*row$reference_majority_oppose_fraction)
     }
     patchwork::wrap_plots(plots, ncol = length(plots)) + .cast_figure_annotation(
-      "Where scenario interpretation needs caution",
+      "Where counterfactual interpretation needs caution",
       paste(support_note, refit_note,
-        "Grey cells mix native support classes. SD of paired model changes is not a confidence interval. Uncoloured basemap areas are unpredicted geographic context."))
-  }, 115, !is.null(path))
+        "Grey cells mix native positivity classes. SD of paired model changes is not a confidence interval. Uncoloured basemap areas are unpredicted geographic context."))
+  }, 82, !is.null(path))
   if (!paired) add("05_factorial_attribution", function() {
     plots <- list(.cast_figure_trend(cmp$binary, c("climate_main", "lulc_main", "joint_change", "interaction"),
       title = "Factorial range contrasts", group_labels = group_labels), map("climate_main", kind = "signed", legend = "Suitability change"),

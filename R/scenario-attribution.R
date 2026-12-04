@@ -42,6 +42,38 @@
   inside
 }
 
+.cast_attribution_worker_block <- function(state, row, count, active) {
+  saved <- .cast_compare_current_block(state$blocks, row, count)
+  use <- active[saved$indices]
+  positions <- saved$indices[use]
+  a <- saved$values[use, , drop = FALSE]; b <- a
+  if (length(state$future_read) && length(positions)) {
+    if (is.null(state$future_r)) {
+      r <- do.call(c, lapply(state$future_spec, function(s) terra::rast(s$path)[[s$band]]))
+      names(r) <- state$future_read
+      state$future_r <- r
+    }
+    b[state$future_read] <- .cast_raster_cells(state$future_r, row, count, positions)
+  }
+  for (v in names(state$shifts)) b[[v]] <- b[[v]] + state$shifts[[v]]
+  keep <- .cast_finite_rows(a) & .cast_finite_rows(b)
+  if (!any(keep)) {
+    return(list(indices = integer(), values = matrix(numeric(), 0L, length(state$layer_names),
+      dimnames = list(NULL, state$layer_names)), model_sums = NULL, model_sums_common = NULL))
+  }
+  seed <- if (is.null(state$shifts))
+    .cast_reuse_predictions(state$prepared, row, count, positions[keep], state$weights)
+  gam <- if (is.null(state$shifts))
+    .cast_gam_current_read(state$prepared$gam_current, row, count, positions[keep])
+  value <- .cast_attribution_block(state$fit, a[keep, , drop = FALSE],
+    b[keep, , drop = FALSE], state$drivers, state$weights, state$bounds,
+    reference = state$reference, clamp = state$clamp, diagnostics = state$diagnostics,
+    base = seed$current, fut = seed$future, gam_current = gam)
+  list(indices = positions[keep], values = value,
+    model_sums = attr(value, "model_sums"),
+    model_sums_common = attr(value, "model_sums_common"))
+}
+
 .cast_attribution_block <- function(fit, current, future, drivers, weights,
                                     bounds, reference = NULL, clamp = FALSE,
                                     diagnostics = FALSE, base = NULL, fut = NULL, gam_current = NULL) {
@@ -400,8 +432,96 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     }
   }
   started <- proc.time()[["elapsed"]]
-  if (verbose) cli::cli_inform("Environmental response maps: {length(drivers)} predictors, up to {2L + 2L*length(drivers)} environmental combinations; completed raster batches can resume.")
-  for (i in seq_along(starts)) {
+  cluster <- NULL
+  future_spec <- if (raster && length(future_read)) {
+    lapply(future_read, function(v) {
+      s <- terra::sources(future[[v]], bands = TRUE)
+      list(var = v, path = s$source[1L] %||% "", band = s$bands[1L] %||% 1L)
+    })
+  } else list()
+  can_parallel <- raster && budget$workers >= 2L && !is.null(blocks) && length(starts) >= 2L &&
+    all(vapply(future_spec, function(s) nzchar(s$path) && file.exists(s$path), logical(1)))
+  if (can_parallel) {
+    width <- min(budget$workers, length(starts))
+    cluster <- tryCatch(.cast_start_compare_cluster(width), error = function(e) NULL)
+    if (!is.null(cluster)) {
+      on.exit(parallel::stopCluster(cluster), add = TRUE)
+      worker_fit <- fit
+      worker_fit$models <- lapply(worker_fit$models, function(m) {
+        if (is.function(m$predict_function)) m$predict_function <- .cast_seal_callback(m$predict_function)
+        m
+      })
+      worker_state <- list(fit = worker_fit, blocks = blocks, future_read = future_read,
+        future_spec = future_spec, drivers = drivers, weights = weights, bounds = bounds,
+        reference = reference, clamp = clamp, diagnostics = diagnostics, shifts = shifts,
+        prepared = prepared, layer_names = layer_names, threads = budget$threads)
+      initialize <- function(s) {
+        e <- list2env(s, parent = emptyenv())
+        e$future_r <- NULL
+        assign(".cast_attr_state", e, envir = .GlobalEnv)
+        NULL
+      }
+      initialize <- utils::removeSource(initialize); environment(initialize) <- baseenv()
+      parallel::clusterCall(cluster, initialize, worker_state)
+      cleanup <- function() if (exists(".cast_attr_state", envir = .GlobalEnv, inherits = FALSE))
+        rm(list = ".cast_attr_state", envir = .GlobalEnv)
+      cleanup <- utils::removeSource(cleanup); environment(cleanup) <- baseenv()
+      on.exit(try(parallel::clusterCall(cluster, cleanup), silent = TRUE), add = TRUE)
+      worker_task <- function(job) {
+        st <- get(".cast_attr_state", envir = .GlobalEnv)
+        options(castSDM.predict_threads = st$threads)
+        utils::getFromNamespace(".cast_attribution_worker_block", "castSDM")(
+          st, job$row, job$count, job$active)
+      }
+      worker_task <- utils::removeSource(worker_task); environment(worker_task) <- baseenv()
+    }
+  }
+  width <- if (is.null(cluster)) 1L else length(cluster)
+  if (verbose) cli::cli_inform("Environmental response maps: {length(drivers)} predictors, up to {2L + 2L*length(drivers)} environmental combinations ({width} worker{?s}); completed raster batches can resume.")
+  if (raster && !is.null(cluster)) {
+    for (batch_start in seq.int(1L, length(starts), by = width)) {
+      batch_ids <- seq.int(batch_start, min(length(starts), batch_start + width - 1L))
+      metas <- lapply(batch_ids, function(i) {
+        first <- starts[i]
+        count <- min(rows, terra::nrow(current) - first + 1L)
+        active <- .cast_mask_rows(mask, first, count, count * terra::ncol(current))
+        checkpoint <- file.path(checkpoint_dir, paste0("block_", first, "_", count, ".rds"))
+        checkpoint_key <- .cast_digest(list(key, first, count, layer_names))
+        saved <- if (any(active) && resume) .cast_cache_read(checkpoint, checkpoint_key) else NULL
+        list(i = i, first = first, count = count, active = active,
+          checkpoint = checkpoint, checkpoint_key = checkpoint_key, saved = saved)
+      })
+      need <- which(vapply(metas, function(m) any(m$active) && is.null(m$saved), logical(1)))
+      computed <- if (length(need)) {
+        jobs <- lapply(need, function(k) list(row = metas[[k]]$first, count = metas[[k]]$count, active = metas[[k]]$active))
+        parallel::parLapply(cluster, jobs, worker_task)
+      } else list()
+      c_idx <- 0L
+      for (k in seq_along(metas)) {
+        m <- metas[[k]]
+        if (!any(m$active)) {
+          .cast_writer_block(writer, matrix(NA_real_, length(m$active), length(layer_names)), m$first, m$count)
+          next
+        }
+        if (!is.null(m$saved)) {
+          ans <- m$saved; reused <- TRUE
+        } else {
+          c_idx <- c_idx + 1L
+          ans <- computed[[c_idx]]; reused <- FALSE
+          .cast_cache_write(ans, m$checkpoint, m$checkpoint_key, compress = FALSE)
+        }
+        z <- matrix(NA_real_, length(m$active), length(layer_names), dimnames = list(NULL, layer_names))
+        if (length(ans$indices)) z[ans$indices, ] <- ans$values
+        model_sums <- .cast_model_response_add(model_sums, ans$model_sums)
+        common_models <- .cast_model_response_add(common_models, ans$model_sums_common)
+        accumulate(z); .cast_writer_block(writer, z, m$first, m$count)
+        if (verbose) {
+          if (reused) cli::cli_inform("Environmental response maps: raster batch {m$i}/{length(starts)} reused ({length(ans$indices)} finite cells).")
+          else cli::cli_inform("Environmental response maps: raster batch {m$i}/{length(starts)}; {length(ans$indices)} finite cells; elapsed {round(proc.time()[['elapsed']] - started)} s.")
+        }
+      }
+    }
+  } else for (i in seq_along(starts)) {
     first <- starts[i]
     if (raster) {
       count <- min(rows, terra::nrow(current) - first + 1L)

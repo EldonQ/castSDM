@@ -58,9 +58,11 @@ identifier, nominal or cyclic. Identifiers and unencoded codes are excluded.}
 \code{"collinear_bic"}, default \code{0.7} (Dormann et al. 2013).}
 
 \item{preference_order}{Optional character vector of predictor names to
-prioritise when breaking collinearity ties in \code{"collinear"} / \code{"collinear_bic"}.
-All retained predictors still strictly satisfy \verb{|r| <= cor_threshold} and
-\code{VIF <= vif_threshold}. Default \code{NULL} (pure data-driven univariate ranking).}
+prioritise ahead of remaining candidates during \code{"collinear"} /
+\code{"collinear_bic"} screening (ranked internally by univariate BIC so
+selection is invariant to list order). All retained predictors still
+strictly satisfy \verb{|r| <= cor_threshold} and \code{VIF <= vif_threshold}.
+Default \code{NULL} (pure data-driven univariate ranking).}
 
 \item{min_signal}{Logical. For \code{"collinear"} / \code{"collinear_bic"}, drop
 predictors whose univariate linear+quadratic binomial BIC does not improve

@@ -305,6 +305,8 @@
   common_acc <- .cast_factorial_accumulator(components, length(faces))
   cuts <- .cast_threshold_accumulator(unique(c(threshold, thresholds)), length(faces))
   sign_acc <- .cast_sign_accumulator(length(weights), components)
+  pos_params <- .cast_positivity_params(fit$scaling$reference)
+  cred_acc <- .cast_credibility_accumulator()
   scope_names <- c("current_all", "static_background", "changing_current", "changing_future", "changing_both", "paired_all")
   scope_counts <- range_counts <- stats::setNames(numeric(6), scope_names)
   if (!length(changing)) { scope_counts[3:5] <- NA_real_; range_counts[3:5] <- NA_real_ }
@@ -393,9 +395,17 @@
           model_sd = p$sd[cs, , drop = FALSE])
         .cast_threshold_accumulate(cuts, p$faces, p$support, cs)
         .cast_sign_accumulate(sign_acc, p$sign, p$support, cs)
+        joint_col <- if (paired) 1L else 3L
+        pos_ok <- timed("support_diagnostics",
+          .cast_positivity_inside(pos_params, aa) & .cast_positivity_inside(pos_params, bb))
+        if (!is.null(p$support) && !all(is.na(p$support))) pos_ok <- pos_ok & !is.na(p$support) & p$support
+        tier <- .cast_effect_tier(p$effects[, joint_col], p$sd[, joint_col], pos_ok,
+          p$sign$agreement[, joint_col], p$sign$conflict[, joint_col])
+        .cast_credibility_accumulate(cred_acc, tier)
         z[positions[keep], ] <- cbind(p$faces, p$effects, p$sd, as.numeric(p$support),
           if (is.null(cs)) rep(NA_real_, sum(keep)) else as.numeric(cs),
-          p$sign$agreement[, if (paired) 1L else 3L], p$sign$conflict[, if (paired) 1L else 3L], p$model_layers)
+          as.numeric(pos_ok), tier,
+          p$sign$agreement[, joint_col], p$sign$conflict[, joint_col], p$model_layers)
       }
     }
     if (plan$raster) timed("write", .cast_writer_block(writer, z, first, count)) else data[idx, ] <- z
@@ -429,6 +439,7 @@
     binary_common_support = if (!is.null(threshold) && !is.null(common_support))
       .cast_factorial_binary(common_acc$binary, common_acc$n_binary),
     agreement = .cast_sign_summary(sign_acc, !is.null(bounds), !is.null(common_support)),
+    credibility = .cast_credibility_summary(cred_acc),
     threshold_sensitivity = .cast_threshold_summary(cuts, !is.null(bounds), !is.null(common_support)),
     timings = data.frame(phase = names(seconds), elapsed_s = as.numeric(seconds)),
     data = if (!plan$raster) as.data.frame(data), artifact = if (plan$raster) basename(filename),
@@ -672,7 +683,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     lock <- .cast_lock(file.path(output_dir, ".comparison.lock"))
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  block_size <- max(1L, as.integer(min(500000L, budget$worker_memory_mb*1e6/
+  block_size <- max(1L, as.integer(min(200000L, budget$worker_memory_mb*1e6/
     (8 * (4*length(plan$vars) + 16*length(weights) + 32) * 4))))
   if (!length(unlist(plan$groups))) cli::cli_inform("No fitted predictor changes in these scenarios: paired predictions will be identical. This is model non-response, not evidence of no ecological effect.")
   if (verbose) cli::cli_inform("Compare {length(plan$future)} future{?s}; groups {.val {names(groups)}}; {length(weights)} active models; {length(plan$static)} static predictors; {domain} domain.")
@@ -760,7 +771,8 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     key <- .cast_digest(list(fit_key, current_key, future_keys[[scenario]], mask_key,
       if (needs_common) common_key, gam_current$key, plan$groups, weights, threshold, support_probs, clamp, domain,
       .cast_code_identity(.cast_compare_one), .cast_code_identity(.cast_compare_block),
-      .cast_code_identity(.cast_compare_support), .cast_code_identity(.cast_factorial_accumulate)))
+      .cast_code_identity(.cast_compare_support), .cast_code_identity(.cast_factorial_accumulate),
+      .cast_code_identity(.cast_positivity_params), .cast_code_identity(.cast_effect_tier)))
     receipt <- if (!is.null(raster_dir)) file.path(raster_dir, paste0(scenario, ".rds"))
     file <- if (plan$raster) file.path(raster_dir, paste0(scenario, ".tif"))
     cached <- if (resume) .cast_scenario_resume(receipt, key, file,
@@ -881,6 +893,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     binary_supported = combine("binary_supported"),
     summary_common_support = combine("summary_common_support"),
     binary_common_support = combine("binary_common_support"), agreement = combine("agreement"),
+    credibility = combine("credibility"),
     threshold_sensitivity = combine("threshold_sensitivity"),
     timings = combine("timings"), support_scope = combine("support_scope"),
     scenario_status = scenario_status,
@@ -911,7 +924,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
   if (!is.null(output_dir)) {
     tables <- file.path(output_dir, "tables"); dir.create(tables, showWarnings = FALSE)
     for (field in c("summary", "model_summary", "binary", "binary_supported", "summary_common_support",
-        "binary_common_support", "agreement", "threshold_sensitivity", "timings", "runtime", "events", "contract", "support_scope", "scenario_status")) {
+        "binary_common_support", "agreement", "credibility", "threshold_sensitivity", "timings", "runtime", "events", "contract", "support_scope", "scenario_status")) {
       path <- file.path(tables, paste0(field, ".csv"))
       if (!is.null(result[[field]])) utils::write.csv(result[[field]], path, row.names = FALSE) else
         if (file.exists(path)) unlink(path)
@@ -995,7 +1008,7 @@ plot.cast_comparison <- function(x, scenario = names(x$results)[1L],
     plots <- lapply(layers, function(layer) {
       surface <- layer %in% c("current", "joint", "climate", "lulc")
       effect <- layer %in% .cast_factorial_names()
-      discrete <- layer %in% c("support", "common_support", "sign_conflict_joint")
+      discrete <- layer %in% c("support", "common_support", "positivity", "effect_tier", "sign_conflict_joint")
       cast_plot_effect_map(y$raster_file, layer, gsub("_", " ", layer),
         if (surface) "Suitability" else gsub("_", " ", layer), signed = effect,
         limits = if (surface || discrete || layer == "sign_agreement_joint") c(0, 1) else

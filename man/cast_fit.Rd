@@ -97,7 +97,8 @@ detected in \code{data} are used.
 clamps predictions internally; clamping to the training range is a
 package-level decision (see \code{\link[=cast_predict]{cast_predict()}} and
 \code{\link[=cast_ensemble_raster]{cast_ensemble_raster()}}, argument \code{clamp}).
-\item \strong{GAM}: \code{\link[mgcv:bam]{mgcv::bam()}} (default) or \code{\link[mgcv:gam]{mgcv::gam()}} with thin-plate splines.
+\item \strong{GAM}: \code{\link[mgcv:bam]{mgcv::bam()}} (default) or \code{\link[mgcv:gam]{mgcv::gam()}} with cubic regression
+splines (\code{bs = "cr"}, automatic thin-plate fallback for tied covariates).
 }
 }
 

@@ -27,6 +27,11 @@ test_that("actual raster and table contrasts agree and resume without recomputat
     expect_equal(projected$joint_change[valid], tabular$data$total_change, tolerance = 2^(-22))
     expect_equal(tabular$data$total_change, tabular$data$future-tabular$data$current,
       tolerance = 1e-12)
+    expect_true(all(c("positivity", "effect_tier") %in% names(projected)))
+    expect_true(all(projected$positivity[valid] %in% c(0, 1)))
+    expect_true(all(projected$effect_tier[valid] %in% c(-1, 0, 1, 2)))
+    expect_true(is.data.frame(raster$credibility) && nrow(raster$credibility) == 1L)
+    expect_equal(raster$credibility$n_valid, sum(valid))
   }
 })
 

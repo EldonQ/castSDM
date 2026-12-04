@@ -36,9 +36,11 @@
 #' @param cor_threshold Maximum pairwise Pearson `|r|` for `"collinear"` and
 #'   `"collinear_bic"`, default `0.7` (Dormann et al. 2013).
 #' @param preference_order Optional character vector of predictor names to
-#'   prioritise when breaking collinearity ties in `"collinear"` / `"collinear_bic"`.
-#'   All retained predictors still strictly satisfy `|r| <= cor_threshold` and
-#'   `VIF <= vif_threshold`. Default `NULL` (pure data-driven univariate ranking).
+#'   prioritise ahead of remaining candidates during `"collinear"` /
+#'   `"collinear_bic"` screening (ranked internally by univariate BIC so
+#'   selection is invariant to list order). All retained predictors still
+#'   strictly satisfy `|r| <= cor_threshold` and `VIF <= vif_threshold`.
+#'   Default `NULL` (pure data-driven univariate ranking).
 #' @param min_signal Logical. For `"collinear"` / `"collinear_bic"`, drop
 #'   predictors whose univariate linear+quadratic binomial BIC does not improve
 #'   over the intercept-only null model. Default `TRUE`.
@@ -206,11 +208,13 @@ cast_select <- function(data, response = "presence",
     cand <- vars[is.finite(univariate)]
   }
 
-  # Preference order: optional user preference_order first (ordered internally by
-  # user order), followed by remaining candidates ranked by univariate BIC.
+  # Preference tier: optional user preference_order first (ordered internally by
+  # univariate BIC so selection is invariant to list order), followed by
+  # remaining candidates ranked by univariate BIC.
   base_rank <- cand[order(univariate[cand], cand, method = "radix")]
   if (!is.null(preference_order) && length(preference_order)) {
     prio <- intersect(unique(preference_order), cand)
+    prio <- prio[order(univariate[prio], prio, method = "radix")]
     pref <- c(prio, setdiff(base_rank, prio))
   } else {
     pref <- base_rank

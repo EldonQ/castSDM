@@ -7,7 +7,8 @@
   valid <- c(layers, if (paired)
     unlist(lapply(c("current_", "future_", "change_"), paste0, models)))
   expected <- c(layers, paste0("sd_", effects), "support", "common_support",
-    "sign_agreement_joint", "sign_conflict_joint", setdiff(valid, layers))
+    "positivity", "effect_tier", "sign_agreement_joint", "sign_conflict_joint",
+    setdiff(valid, layers))
   list(layers = expected, finite = valid)
 }
 

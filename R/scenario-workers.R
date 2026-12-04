@@ -5,7 +5,8 @@
   list(version = as.character(getNamespaceVersion(ns)),
     path = normalizePath(getNamespaceInfo(ns, "path"), winslash = "/", mustWork = TRUE),
     R = as.character(getRversion()),
-    code = .cast_code_dependencies(c(".cast_compare_one", ".cast_compare_baseline_block")))
+    code = .cast_code_dependencies(c(".cast_compare_one", ".cast_compare_baseline_block",
+      ".cast_attribution_worker_block")))
 }
 
 .cast_check_compare_worker <- function(expected, actual, worker) {
@@ -35,7 +36,8 @@
     library <- dirname(package_path)
     .libPaths(unique(c(library, libs)))
     ns <- loadNamespace("castSDM", lib.loc = library)
-    functions <- c(".cast_code_dependencies", ".cast_compare_one", ".cast_compare_baseline_block")
+    functions <- c(".cast_code_dependencies", ".cast_compare_one", ".cast_compare_baseline_block",
+      ".cast_attribution_worker_block")
     available <- all(vapply(functions, exists, logical(1), envir = ns, inherits = FALSE))
     code <- if (available) get(functions[1L], envir = ns)(functions[-1L]) else NULL
     list(version = as.character(getNamespaceVersion(ns)),
