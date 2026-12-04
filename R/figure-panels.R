@@ -310,7 +310,7 @@
       if (nrow(d)) {
         agreement <- ifelse(is.na(d$n_direction_agree_when_selected), "unavailable",
           paste0(d$n_direction_agree_when_selected, "/", d$n_common))
-        evidence_title <- paste0("Selected in ", d$n_driver_selected[1L], "/", d$n_available[1L], " spatial fits")
+        evidence_title <- paste0("(selected in ", d$n_driver_selected[1L], "/", d$n_available[1L], " spatial fits)")
         evidence <- paste0(ifelse(d$criterion == "observed_training_range",
             "Observed range", "Quantile envelope"), ": ", d$n_common, " common locations (",
             d$n_common_presence, " presences), same nonzero direction in selected fits ", agreement,
@@ -318,7 +318,7 @@
       }
     }
     response <- map(paste0("effect_", top),
-      paste(c(paste("Only", .cast_var_label(top), "changes"), evidence_title), collapse = "\n"),
+      paste(c(paste("Only", .cast_var_label(top), "changes"), evidence_title), collapse = " "),
       "signed", limits, source = source, legend = "Suitability change")
     patchwork::wrap_plots(response) + .cast_figure_annotation("Where the fitted model responds",
       paste(if (common) sprintf("Displayed within paired quantile coverage (%s native cells).",

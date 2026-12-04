@@ -327,9 +327,12 @@ run_species <- function(cfg, design_only = FALSE) {
     file.copy(dictionary, file.path(out, "predictor_metadata.csv"), overwrite = TRUE)
   case_file <- file.path(out, "case.rds")
   castSDM:::.cast_atomic_rds(case, case_file)
-  # Shiny computes the selected factor on demand; publication figure 03 can
-  # be exported separately from the same frozen models and scenario rasters.
-  figures <- c("01_model_validation", "02_habitat_change", "04_support_and_disagreement")
+  # Export core figures, including focal counterfactual driver map (03) when
+  # changing predictors are present and compact.
+  figures <- c("01_model_validation", "02_habitat_change",
+    if (length(comparison$changing_predictors) >= 1L && length(comparison$changing_predictors) <= 10L)
+      "03_environmental_driver",
+    "04_support_and_disagreement")
   timed("figure_exports", case_figures(comparison, out, scenarios$report,
     result = result, cfg = cfg, include = figures))
   sensitivity <- summary(comparison, thresholds = cfg$diagnostic_thresholds)

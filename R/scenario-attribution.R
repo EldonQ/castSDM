@@ -453,7 +453,7 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
       model_sums <- .cast_model_response_add(model_sums, block_sums)
     }
     if (raster) .cast_cache_write(list(indices = positions[keep], values = z[positions[keep], , drop = FALSE], model_sums = block_sums, model_sums_common = block_common),
-      checkpoint, checkpoint_key)
+      checkpoint, checkpoint_key, compress = FALSE)
     accumulate(z)
     if (raster) .cast_writer_block(writer, z, first, count) else out[idx, ] <- z
     if (verbose) cli::cli_inform("Environmental response maps: raster batch {i}/{length(starts)}; {sum(keep)} finite cells; elapsed {round(proc.time()[['elapsed']] - started)} s.")

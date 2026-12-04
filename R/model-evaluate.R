@@ -218,14 +218,27 @@ predict_single_model <- function(mdl_info, X_raw, clamp = FALSE,
   p <- if (nm == "rf") {
     .cast_predict_rf(mdl_info$model, X_raw)
   } else if (nm == "maxent") {
-    as.numeric(stats::predict(mdl_info$model, X_raw, type = "logistic",
-                              clamp = FALSE))
+    .cast_predict_maxent(mdl_info$model, X_raw)
   } else if (nm == "gam") {
     as.numeric(.cast_predict_gam(mdl_info$model, X_raw))
   } else {
     rep(NA_real_, nrow(X_raw))
   }
   .cast_prediction_output(p, offset, output)
+}
+
+.cast_predict_maxent <- function(model, newdata, chunk_size = 200000L) {
+  n <- nrow(newdata)
+  if (n <= chunk_size) {
+    return(as.numeric(stats::predict(model, newdata, type = "logistic", clamp = FALSE)))
+  }
+  result <- numeric(n)
+  for (first in seq.int(1L, n, by = chunk_size)) {
+    rows <- seq.int(first, min(first + chunk_size - 1L, n))
+    result[rows] <- as.numeric(stats::predict(model, newdata[rows, , drop = FALSE],
+      type = "logistic", clamp = FALSE))
+  }
+  result
 }
 
 .cast_predict_rf <- function(model, newdata) {

@@ -672,8 +672,8 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     lock <- .cast_lock(file.path(output_dir, ".comparison.lock"))
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  block_size <- max(1L, as.integer(min(2000000, budget$worker_memory_mb*1e6/
-    (8 * (4*length(plan$vars) + 16*length(weights) + 32)))))
+  block_size <- max(1L, as.integer(min(500000L, budget$worker_memory_mb*1e6/
+    (8 * (4*length(plan$vars) + 16*length(weights) + 32) * 4))))
   if (!length(unlist(plan$groups))) cli::cli_inform("No fitted predictor changes in these scenarios: paired predictions will be identical. This is model non-response, not evidence of no ecological effect.")
   if (verbose) cli::cli_inform("Compare {length(plan$future)} future{?s}; groups {.val {names(groups)}}; {length(weights)} active models; {length(plan$static)} static predictors; {domain} domain.")
   cluster <- NULL

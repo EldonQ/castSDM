@@ -533,7 +533,8 @@ case_domain_qualification <- function(current, domain, minimum, manifest = NULL,
     sources <- terra::sources(current, bands = TRUE)
     ix <- match(normalizePath(sources$source, winslash = "/"), manifest$path)
     if (nrow(sources) != length(counts) || anyNA(ix)) stop("Coverage cache needs all source layer identities.")
-    keys <- paste(manifest$sha256[ix], sources$bands, sep = ":")
+    sig_col <- manifest$signature %||% manifest$sha256
+    keys <- paste(manifest$path[ix], sig_col[ix], sources$bands, sep = ":")
     counts <- unname(previous[keys])
   }
   nc <- terra::ncol(current)

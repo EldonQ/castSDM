@@ -45,11 +45,11 @@
   fun
 }
 
-.cast_atomic_rds <- function(value, path) {
+.cast_atomic_rds <- function(value, path, compress = TRUE) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   temp <- tempfile(".cast-stage-", tmpdir = dirname(path), fileext = ".rds")
   on.exit(if (file.exists(temp)) unlink(temp), add = TRUE)
-  saveRDS(value, temp, version = 3)
+  saveRDS(value, temp, version = 3, compress = compress)
   .cast_publish_raster(temp, path, overwrite = TRUE)
   invisible(path)
 }
@@ -67,7 +67,7 @@
   tryCatch(unserialize(x$payload), error = function(e) NULL)
 }
 
-.cast_cache_write <- function(value, path, key, files = character()) {
+.cast_cache_write <- function(value, path, key, files = character(), compress = TRUE) {
   if (is.null(path)) return(invisible(value))
   # Artifacts are siblings of the receipt. Relative paths allow relocation.
   if (length(files) && any(dirname(normalizePath(files, winslash = "/")) !=
@@ -78,7 +78,8 @@
   # unserialized object made integrity checks depend on the reader's locale.
   payload <- serialize(value, NULL, version = 3L)
   .cast_atomic_rds(list(schema = "cast_cache/3", key = key, payload = payload,
-    digest = digest::digest(payload, algo = "sha256", serialize = FALSE), files = hashes), path)
+    digest = digest::digest(payload, algo = "sha256", serialize = FALSE), files = hashes), path,
+    compress = compress)
   invisible(value)
 }
 
@@ -205,8 +206,9 @@
     data <- if (is.null(values)) newdata else stats::setNames(data.frame(values), variable)
     term_coef <- coefficients[seq.int(term$first.para, term$last.para)]
     score <- numeric(nrow(data))
-    # Bound the temporary basis workspace as in predict.gam for new data.
-    block_size <- 1000L
+    # Bound the temporary basis workspace (~4 MB per chunk) while avoiding
+    # thousands of tiny R-level mgcv::PredictMat dispatch calls.
+    block_size <- max(1000L, min(50000L, as.integer(floor(500000L / max(1L, length(term_coef))))))
     for (block in seq_len(ceiling(nrow(data) / block_size))) {
       first <- (block - 1L) * block_size + 1L
       rows <- seq.int(first, min(first + block_size - 1L, nrow(data)))
