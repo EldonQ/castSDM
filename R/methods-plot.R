@@ -284,7 +284,8 @@ plot.cast_eval <- function(x, metrics = c("auc", "tss", "cbi"), ...) {
     ) +
     ggplot2::labs(
       title = "Model Performance Comparison", subtitle = src,
-      x = "Score", y = NULL, caption = "n.a. = metric unavailable"
+      x = "Score", y = NULL,
+      caption = if (anyNA(long$value)) "n.a. = metric unavailable" else NULL
     ) +
     theme_cast() +
     ggplot2::theme(
@@ -336,7 +337,10 @@ plot.cast_cv <- function(x, lon = NULL, lat = NULL,
   fd[[mcol]][!is.finite(fd[[mcol]])] <- NA_real_
   fd$tag <- ifelse(is.na(fd[[mcol]]), "n.a.", "")
   counts <- vapply(models, function(m) sum(is.finite(fd[fd$model == m, mcol])), integer(1))
-  model_labels <- stats::setNames(sprintf("%s (%d/%d)", models, counts, x$k), models)
+  display_models <- ifelse(models == "rf", "RF",
+                    ifelse(models == "maxent", "MaxEnt",
+                    ifelse(models == "gam", "GAM", models)))
+  model_labels <- stats::setNames(sprintf("%s (%d/%d)", display_models, counts, x$k), models)
   fold_labels <- as.character(seq_len(x$k))
   if (!is.null(x$fold_status)) {
     unavailable <- which(!is.na(x$fold_status) & x$fold_status != "evaluated")
@@ -384,7 +388,8 @@ plot.cast_cv <- function(x, lon = NULL, lat = NULL,
           sprintf("; %d fold(s) unusable (shaded)",
                   sum(x$fold_status != "evaluated", na.rm = TRUE)) else ""),
       x = "Spatial fold", y = toupper(mcol),
-      caption = "n.a. = metric unavailable\nLegend: finite / planned folds"
+      caption = if (anyNA(fd[[mcol]])) "n.a. = metric unavailable\nLegend: finite / planned folds" else
+        "Legend: finite / planned folds"
     ) +
     ggplot2::scale_y_continuous(limits = score_range,
                                expand = ggplot2::expansion(mult = c(0.05, 0.08))) +
@@ -429,7 +434,8 @@ plot.cast_cv <- function(x, lon = NULL, lat = NULL,
       title = "Spatial block folds",
       subtitle = sprintf("Fold assignment: %s; block length: %s",
         design$effective %||% x$block_method,
-        if (is.finite(design$block_size_m %||% NA_real_)) paste0(round(design$block_size_m/1000), " km") else "not recorded")
+        if (is.finite(design$block_size_m %||% NA_real_)) paste0(round(design$block_size_m/1000), " km") else "not recorded"),
+      x = NULL, y = NULL
     ) +
     ggplot2::theme_void(base_size = 10) +
     ggplot2::theme(
@@ -852,7 +858,7 @@ load_basemap <- function(type = "world") {
 
 #' Group a raw predictor name into a broad ecological theme
 #'
-#' Keyword rules over the CHECO26 naming scheme so the variable-selection
+#' Keyword rules over generic predictor names so the variable-selection
 #' figure can colour predictors by class without a user-supplied dictionary.
 #' @keywords internal
 #' @noRd

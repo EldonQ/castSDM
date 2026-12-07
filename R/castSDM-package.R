@@ -2,20 +2,11 @@
 "_PACKAGE"
 
 #' @section Overview:
-#' \pkg{castSDM} is a general-purpose species distribution modeling toolkit
-#' focused on **counterfactual spatial effect maps**. Built on a lean,
-#' leak-free spatial validation backbone (`RF`, `MaxEnt`, `GAM`), its core
-#' workflow maps pixel-level suitability effects under real scenario contrasts
-#' or explicit predictor interventions (`do(X_j = X_j + delta)`) using
-#' [cast_effect_map()], [cast_attribution()] and [cast_compare()].
-#'
-#' Every spatial effect map is paired with three model-validity diagnostics on
-#' the exact same native grid:
-#' \enumerate{
-#'   \item Empirical training-support (positivity) overlap masking.
-#'   \item Within-model cross-algorithm directional agreement and paired effect SD.
-#'   \item Context sensitivity and optional 2 x 2 factorial interaction effects.
-#' }
+#' \pkg{castSDM} is a general-purpose, taxon- and region-agnostic species
+#' distribution modeling toolkit pairing a leak-free spatial SDM backbone
+#' (`RF`, `MaxEnt`, `GAM`) with **Spatial Cross-Fitted Doubly-Robust
+#' Shift-Intervention Causal Inference (`DR-Shift` / `DR-Learner`)** via
+#' [cast_causal_shift()] and [cast_causal_shift_raster()].
 #'
 #' @section Quick Start:
 #' ```
@@ -25,13 +16,10 @@
 #'   cv_k = 5, num_threads = 4
 #' )
 #' run <- cast_run(species_data, protocol = protocol)
-#' cmp <- cast_compare(run, current_raster, list(future = future_raster),
-#'                     groups = list(climate = changing_vars))
-#' eff <- cast_effect_map(run$fit_full, current_raster, drivers = "bio01",
-#'                        shift = 2.0, filename = "effect_bio01.tif")
-#' cast_plot_effect_map("effect_bio01.tif", layer = "effect_bio01",
-#'                      title = "Counterfactual +2 C effect", legend = "dHSS",
-#'                      signed = TRUE)
+#' dr <- cast_causal_shift(run, shift = c(bio01 = 2.0), num_threads = 4)
+#' plot(dr)
+#' r_dr <- cast_causal_shift_raster(dr, current_raster, "dr_shift_bio01.tif")
+#' plot(dr, raster = r_dr)
 #' ```
 #'
 #' @importFrom cli cli_abort cli_warn cli_inform

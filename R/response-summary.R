@@ -1,13 +1,24 @@
 # Unweighted member responses on the same paired domain as the ensemble.
-.cast_response_summary <- function(sums, drivers) {
+.cast_response_summary <- function(sums, drivers, contrasts = c("only", "retained")) {
   divide <- function(x, n) ifelse(n > 0, x/n, NA_real_)
-  at <- seq_len(1L+2L*length(drivers))
-  data.frame(driver = c(NA_character_, drivers, drivers, NA_character_),
-    contrast = c("total", rep("only", length(drivers)), rep("retained", length(drivers)), "remainder"),
+  has_only <- "only" %in% contrasts
+  has_ret <- "retained" %in% contrasts
+  drv <- c(NA_character_,
+           if (has_only) drivers,
+           if (has_ret) drivers,
+           if (has_only) NA_character_)
+  ctr <- c("total",
+           if (has_only) rep("only", length(drivers)),
+           if (has_ret) rep("retained", length(drivers)),
+           if (has_only) "remainder")
+  at <- seq_len(1L + (if (has_only) length(drivers) else 0L) + (if (has_ret) length(drivers) else 0L))
+  sd_col <- if (has_only) c(divide(sums[at, "sd"], sums[at, "nsd"]), NA_real_) else
+    divide(sums[at, "sd"], sums[at, "nsd"])
+  data.frame(driver = drv, contrast = ctr,
     n = sums[, "n"], n_supported = sums[, "ns"], support = divide(sums[, "ns"], sums[, "n"]),
     mean_signed = divide(sums[, "sum"], sums[, "n"]), mean_abs = divide(sums[, "abs"], sums[, "n"]),
     mean_signed_supported = divide(sums[, "sums"], sums[, "ns"]), mean_abs_supported = divide(sums[, "abss"], sums[, "ns"]),
-    mean_model_sd = c(divide(sums[at, "sd"], sums[at, "nsd"]), NA_real_), row.names = NULL)
+    mean_model_sd = sd_col, row.names = NULL)
 }
 
 .cast_model_response_sums <- function(value, support, weights, driver, contrast) {

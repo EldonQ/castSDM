@@ -22,6 +22,24 @@ test_that("collinear and collinear_bic screening enforce correlation and VIF det
   expect_identical(cast_protocol(select_method = "collinear_bic")$select_method, "collinear_bic")
 })
 
+test_that("collinear admission prevents lower-preference proxy swarms from evicting top predictors", {
+  set.seed(123)
+  n <- 600L
+  z <- matrix(rnorm(n * 4L), nrow = n, ncol = 4L)
+  # Strong primary driver is a noisy linear combination of 4 orthogonal proxies,
+  # so each proxy has |r| ~ 0.45-0.55 < 0.7 with it, yet together their R^2 > 0.9
+  # (joint VIF > 10 for the primary driver while proxies individually have VIF ~ 2-3).
+  primary <- rowSums(z) + rnorm(n, sd = 0.25)
+  proxies <- z + rnorm(n * 4L, sd = 0.25)
+  colnames(proxies) <- paste0("proxy_", 1:4)
+  prob <- stats::plogis(1.4 * as.numeric(scale(primary)))
+  y <- stats::rbinom(n, 1L, prob)
+  df <- data.frame(presence = y, primary = primary, proxies)
+  res <- cast_select(df, method = "collinear", vif_threshold = 5, cor_threshold = 0.7, verbose = FALSE)
+  expect_true("primary" %in% res$selected)
+  expect_true(all(res$scores$final_vif[res$scores$selected] <= 5))
+})
+
 test_that("VIF screens actual training predictors without altering observations", {
   x <- real_case(); data <- x$data[x$partition == "train", c("presence", x$variables)]
   original <- data

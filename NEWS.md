@@ -1,3 +1,39 @@
+# castSDM 0.61.0
+
+- Replace heuristic causal tiers (`cast_tiers()` / `cast_overcontrol()`),
+  linear Robinson DML (`cast_dml()`), and `cast_collinearity_shift()` with
+  one unified, dataset-agnostic causal innovation: Spatial Cross-Fitted
+  Doubly-Robust Shift-Intervention SDM (`cast_causal_shift()`,
+  `predict.cast_causal_shift()`, `cast_causal_shift_raster()`, and
+  `plot.cast_causal_shift()`), estimating debiased global and spatially
+  heterogeneous shift effects for arbitrary nonlinear/unimodal niches without
+  variable-name regexes.
+- Fix parallel cluster worker bootstrapping (`scenario-workers.R`) so
+  `test_local()` / `pkgload::load_all()` development sessions pass parallel
+  baseline tests cleanly.
+- Update Shiny workflow setup (`app-workflow.R`) to expose `collinear` and
+  `collinear_bic` screening options.
+- Apply lossless prediction and I/O speedups: raise default RF chunk budget
+  to 512 MB, raise adaptive scenario `block_size` ceiling to 1,000,000 cells,
+  store temporary scenario cache blocks uncompressed (`compress = FALSE`),
+  and use ZSTD compression for display rasters.
+
+# castSDM 0.60.0
+
+- Add ecological causal tier governance (`cast_tiers()`) classifying predictors
+  into exogenous drivers (Tier 1), climate-mediated habitat/soil covariates
+  (Tier 2), and sampling/spectral proxies (Tier 3) without manual DAGs.
+- Add paired overcontrol-bias diagnosis (`cast_overcontrol()`) comparing
+  exogenous Total-Effect SDMs against mediated Tier 1 + Tier 2 SDMs across
+  spatial CV and counterfactual climate projections.
+- Add Spatial Block Cross-Fitted Double/Debiased Machine Learning (`cast_dml()`,
+  `predict.cast_dml()`, `cast_dml_raster()`) computing orthogonal nuisance
+  residuals via `ranger`, Robinson Spatial ATE with spatial cluster-robust
+  standard errors, and varying-coefficient R-Learner Spatial CATE maps via
+  `mgcv::bam` with bidirectional Mahalanobis positivity masking.
+- Add baseline-to-future environmental correlation breakdown diagnostics
+  (`cast_collinearity_shift()`).
+
 # castSDM 0.50.0
 
 - Focus the package API and documentation around counterfactual spatial effect
@@ -14,6 +50,14 @@
   multi-core PSOCK parallel spatial CV, `FLT4S` + `ZSTD` tiled GeoTIFF output
   with fast header verification, empty-block cache skipping, and fast file
   metadata fingerprinting.
+- Fix `cast_select()` sequential preference-ordered correlation and
+  cumulative VIF admission so lower-preference proxy swarms cannot evict
+  top-preference climate drivers.
+- Distinguish regularized Mahalanobis multivariate positivity (`Positivity
+  caution` / `Training support`) from kNN-DI AOA (`cast_predict(..., aoa =
+  TRUE)`), fix unused discrete legend swatches, add unified
+  `config/predictor_pool.csv` support (`include` / `policy_reason`), and speed
+  up core figure exports and baseline positivity caching losslessly.
 - Streamline public exports by keeping internal S3 constructors and secondary
   wrappers non-exported.
 

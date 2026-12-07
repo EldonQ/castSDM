@@ -1,7 +1,7 @@
 Package: castSDM
 Type: Package
-Title: Counterfactual Spatial Effect Maps for Species Distribution Models
-Version: 0.50.0
+Title: Debiased Causal Shift Effects for Species Distribution Models
+Version: 0.61.0
 Authors@R: c(
     person(
             "Liqiang", "Q",
@@ -10,18 +10,14 @@ Authors@R: c(
       comment = c(ORCID = "0009-0002-6966-4633")
     )
   )
-Description: General-purpose species distribution modeling focused on
-    counterfactual spatial effect maps. Given baseline and scenario or
-    interventional environmental grids, frozen Random Forest, MaxEnt and
-    generalized additive model ensembles estimate pixel-level suitability
-    effects alongside empirical training-support (positivity) overlap,
-    within-model cross-algorithm directional agreement, paired effect spread
-    and optional 2 x 2 factorial interaction decomposition. Includes
-    preference-ordered collinearity and BIC predictor screening, parallel
-    nested spatial cross-validation, auto-zoomed global mapping and bounded-
-    memory float32 ZSTD raster processing. Contrasts estimate model-implied
-    counterfactual suitability effects conditional on the assumed predictor
-    set and support overlap.
+Description: General-purpose species distribution modeling toolkit pairing a
+    lean, leak-free spatial SDM backbone (RF, MaxEnt, GAM) with spatial block
+    cross-fitted Doubly-Robust Shift-Intervention causal inference
+    (DR-Shift and DR-Learner) to estimate debiased global and spatially
+    heterogeneous environmental shift effects for arbitrary nonlinear niches
+    and arbitrary predictor sets. Includes preference-ordered collinearity
+    screening, nested spatial CV, bounded-memory float32 ZSTD raster
+    streaming, publication cartography, and an interactive Shiny explorer.
 License: GPL (>= 3)
 URL: https://github.com/EldonQ/castSDM
 BugReports: https://github.com/EldonQ/castSDM/issues
@@ -52,6 +48,7 @@ Suggests:
     matrixStats,
     mgcv,
     patchwork,
+    pkgload,
     pROC,
     ragg,
     ranger,
@@ -63,7 +60,6 @@ Suggests:
     svglite,
     terra (>= 1.7.0),
     testthat (>= 3.0.0),
-    viridisLite,
     withr,
     zip
 Config/testthat/edition: 3

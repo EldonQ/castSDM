@@ -68,7 +68,8 @@
   value <- .cast_attribution_block(state$fit, a[keep, , drop = FALSE],
     b[keep, , drop = FALSE], state$drivers, state$weights, state$bounds,
     reference = state$reference, clamp = state$clamp, diagnostics = state$diagnostics,
-    base = seed$current, fut = seed$future, gam_current = gam)
+    base = seed$current, fut = seed$future, gam_current = gam,
+    contrasts = state$contrasts %||% c("only", "retained"))
   list(indices = positions[keep], values = value,
     model_sums = attr(value, "model_sums"),
     model_sums_common = attr(value, "model_sums_common"))
@@ -76,7 +77,10 @@
 
 .cast_attribution_block <- function(fit, current, future, drivers, weights,
                                     bounds, reference = NULL, clamp = FALSE,
-                                    diagnostics = FALSE, base = NULL, fut = NULL, gam_current = NULL) {
+                                    diagnostics = FALSE, base = NULL, fut = NULL, gam_current = NULL,
+                                    contrasts = c("only", "retained")) {
+  has_only <- "only" %in% contrasts
+  has_ret <- "retained" %in% contrasts
   context <- .cast_prediction_context(fit, weights, current, future, clamp, gam_current)
   predict <- context$predict
   # Requiring the same finite active models preserves a paired comparison.
@@ -106,7 +110,7 @@
                total_change = average(total),
                support_total = as.numeric(bc & fc),
                total_sd = spread(total))
-  effects <- matrix(NA_real_, nrow(current), length(drivers))
+  effects <- if (has_only) matrix(NA_real_, nrow(current), length(drivers)) else NULL
   changed <- names(current)[!vapply(names(current), function(v)
     identical(current[[v]], future[[v]]), logical(1))]
   for (j in seq_along(drivers)) {
@@ -121,24 +125,31 @@
       po <- fut; ph <- base
     } else {
       changed_rows <- current[[v]] != future[[v]]
-      po <- predict(v, base = base, changed_rows = changed_rows)
-      ph <- predict(setdiff(names(future), v), base = fut, changed_rows = changed_rows)
+      po <- if (has_only) predict(v, base = base, changed_rows = changed_rows)
+      ph <- if (has_ret) predict(setdiff(names(future), v), base = fut, changed_rows = changed_rows)
     }
-    effect <- po - base
-    retained <- fut - ph
-    only_sum <- only_sum + effect
-    model_sums <- rbind(model_sums,
-      .cast_model_response_sums(effect, only_supported, weights, v, "only"),
-      .cast_model_response_sums(retained, retained_supported, weights, v, "retained"))
-    common_models <- rbind(common_models, common_sum(effect, v, "only"),
-      common_sum(retained, v, "retained"))
-    effects[, j] <- average(effect)
-    oe <- effects[, j]; re <- average(retained)
-    z <- cbind(oe, re, as.numeric(only_supported), as.numeric(retained_supported),
-      spread(effect), spread(retained))
-    colnames(z) <- paste0(c("effect_", "retained_", "support_effect_",
-                           "support_retained_", "effect_sd_", "retained_sd_"), v)
-    out <- cbind(out, z)
+    if (has_only) {
+      effect <- po - base
+      only_sum <- only_sum + effect
+      model_sums <- rbind(model_sums,
+        .cast_model_response_sums(effect, only_supported, weights, v, "only"))
+      common_models <- rbind(common_models, common_sum(effect, v, "only"))
+      effects[, j] <- average(effect)
+      oe <- effects[, j]
+      z <- cbind(oe, as.numeric(only_supported), spread(effect))
+      colnames(z) <- paste0(c("effect_", "support_effect_", "effect_sd_"), v)
+      out <- cbind(out, z)
+    }
+    if (has_ret) {
+      retained <- fut - ph
+      model_sums <- rbind(model_sums,
+        .cast_model_response_sums(retained, retained_supported, weights, v, "retained"))
+      common_models <- rbind(common_models, common_sum(retained, v, "retained"))
+      re <- average(retained)
+      zr <- cbind(re, as.numeric(retained_supported), spread(retained))
+      colnames(zr) <- paste0(c("retained_", "support_retained_", "retained_sd_"), v)
+      out <- cbind(out, zr)
+    }
     if (diagnostics) {
       # Existing per-model predictions suffice: no extra fitted-model calls.
       agree <- function(p, mean) {
@@ -146,18 +157,35 @@
         value[rowSums(!is.finite(p)) > 0L] <- NA_real_
         value
       }
-      direction <- .cast_response_direction(oe, re)
-      detail <- cbind(agree(effect, oe), agree(retained, re), direction, re - oe)
-      colnames(detail) <- paste0(c("effect_agreement_", "retained_agreement_",
-        "context_direction_", "context_gap_"), v)
-      out <- cbind(out, detail)
+      detail <- NULL
+      if (has_only) {
+        d1 <- cbind(agree(effect, oe))
+        colnames(d1) <- paste0("effect_agreement_", v)
+        detail <- cbind(detail, d1)
+      }
+      if (has_ret) {
+        d2 <- cbind(agree(retained, re))
+        colnames(d2) <- paste0("retained_agreement_", v)
+        detail <- cbind(detail, d2)
+      }
+      if (has_only && has_ret) {
+        direction <- .cast_response_direction(oe, re)
+        d3 <- cbind(direction, re - oe)
+        colnames(d3) <- paste0(c("context_direction_", "context_gap_"), v)
+        detail <- cbind(detail, d3)
+      }
+      if (!is.null(detail)) out <- cbind(out, detail)
     }
   }
-  out <- cbind(out, remainder = out[, "total_change"] - rowSums(effects))
-  attr(out, "model_sums_common") <- rbind(common_models,
-    common_sum(total-only_sum, NA_character_, "remainder"))
-  attr(out, "model_sums") <- rbind(model_sums,
-    .cast_model_response_sums(total-only_sum, bc & fc, weights, NA_character_, "remainder"))
+  if (has_only) {
+    out <- cbind(out, remainder = out[, "total_change"] - rowSums(effects))
+    common_models <- rbind(common_models,
+      common_sum(total - only_sum, NA_character_, "remainder"))
+    model_sums <- rbind(model_sums,
+      .cast_model_response_sums(total - only_sum, bc & fc, weights, NA_character_, "remainder"))
+  }
+  attr(out, "model_sums_common") <- common_models
+  attr(out, "model_sums") <- model_sums
   out
 }
 
@@ -272,7 +300,11 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
                              block_size = 50000L,
                              filename = NULL, mask = NULL, overwrite = FALSE,
                              verbose = TRUE, resources = list(), resume = TRUE,
-                             shifts = NULL, diagnostics = FALSE, prepared = NULL) {
+                             shifts = NULL, diagnostics = FALSE, prepared = NULL,
+                             contrasts = c("only", "retained")) {
+  contrasts <- match.arg(contrasts, c("only", "retained"), several.ok = TRUE)
+  has_only <- "only" %in% contrasts
+  has_ret <- "retained" %in% contrasts
   if (!is.environment(getOption("castSDM.fit_identity_cache"))) {
     identity_options <- options(castSDM.fit_identity_cache = new.env(parent = emptyenv()))
     on.exit(options(identity_options), add = TRUE)
@@ -304,12 +336,22 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
   if (any(!vapply(bounds, function(b) all(is.finite(b)), logical(1)))) {
     cli::cli_abort("Training reference contains no finite values for a predictor.")
   }
+  per_drv <- c(
+    if (has_only) "effect_",
+    if (has_ret) "retained_",
+    if (has_only) "support_effect_",
+    if (has_ret) "support_retained_",
+    if (has_only) "effect_sd_",
+    if (has_ret) "retained_sd_",
+    if (diagnostics) c(
+      if (has_only) "effect_agreement_",
+      if (has_ret) "retained_agreement_",
+      if (has_only && has_ret) c("context_direction_", "context_gap_")
+    )
+  )
   layer_names <- c("current", "future", "total_change", "support_total", "total_sd",
-    unlist(lapply(drivers, function(v) paste0(c("effect_", "retained_",
-      "support_effect_", "support_retained_", "effect_sd_", "retained_sd_",
-      if (diagnostics) c("effect_agreement_", "retained_agreement_",
-        "context_direction_", "context_gap_")), v))),
-    "remainder")
+    unlist(lapply(drivers, function(v) paste0(per_drv, v))),
+    if (has_only) "remainder")
   # The memory budget bounds block buffers; fitted learner objects are resident.
   cells_budget <- max(1, floor(budget$memory_mb * 1e6 /
     (8 * (3 * length(vars) + 2 * length(weights) * (length(drivers) + 1) + length(layer_names)) * 4)))
@@ -342,7 +384,7 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     signature <- list(schema = "cast_attribution/3", fit = .cast_fit_identity(fit), weights = weights,
       current = prepared$current_key %||% .cast_data_identity(current, memo),
       future = prepared$future_key %||% .cast_data_identity(future, memo),
-      mask = mask_key, drivers = drivers,
+      mask = mask_key, drivers = drivers, contrasts = contrasts,
       support_probs = support_probs, clamp = clamp,
       core = .cast_code_identity(.cast_attribution_block),
       execution = .cast_code_identity(.cast_attribution),
@@ -397,15 +439,18 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     out <- matrix(NA_real_, n, length(layer_names), dimnames = list(NULL, layer_names))
   }
   # Online moments avoid retaining national effect surfaces in RAM.
-  sums <- matrix(0, 2 + 2 * length(drivers), 8,
+  summary_cols <- c("total_change",
+    if (length(drivers) && has_only) paste0("effect_", drivers),
+    if (length(drivers) && has_ret) paste0("retained_", drivers),
+    if (has_only) "remainder")
+  sums <- matrix(0, length(summary_cols), 8,
     dimnames = list(NULL, c("n", "ns", "sum", "abs", "sums", "abss", "sd", "nsd")))
   common_sums <- sums
   consistency <- matrix(0, length(drivers), 7L, dimnames = list(drivers,
     c("n_finite", "n_supported", "negative", "zero", "positive", "reversal", "one_zero")))
   model_sums <- common_models <- NULL
   accumulate <- function(z) {
-    cols <- c("total_change", if (length(drivers)) paste0("effect_", drivers),
-      if (length(drivers)) paste0("retained_", drivers), "remainder")
+    cols <- summary_cols
     common <- !is.na(z[, "support_total"]) & z[, "support_total"] == 1 &
       .cast_finite_rows(z[, cols, drop = FALSE])
     for (j in seq_along(cols)) {
@@ -422,7 +467,7 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
       common_sums[j, ] <<- common_sums[j, ] + c(sum(common), sum(common), sum(d[common]),
         sum(abs(d[common])), sum(d[common]), sum(abs(d[common])), sum(ds[kc]), sum(kc))
     }
-    if (diagnostics) for (v in drivers) {
+    if (diagnostics && has_only && has_ret) for (v in drivers) {
       direction <- z[, paste0("context_direction_", v)]
       finite <- is.finite(direction)
       ok <- finite & z[, paste0("support_effect_", v)] == 1 &
@@ -455,7 +500,8 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
       worker_state <- list(fit = worker_fit, blocks = blocks, future_read = future_read,
         future_spec = future_spec, drivers = drivers, weights = weights, bounds = bounds,
         reference = reference, clamp = clamp, diagnostics = diagnostics, shifts = shifts,
-        prepared = prepared, layer_names = layer_names, threads = budget$threads)
+        prepared = prepared, layer_names = layer_names, threads = budget$threads,
+        contrasts = contrasts)
       initialize <- function(s) {
         e <- list2env(s, parent = emptyenv())
         e$future_r <- NULL
@@ -570,7 +616,8 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
       value <- .cast_attribution_block(fit, a[keep, , drop = FALSE],
         b[keep, , drop = FALSE], drivers, weights, bounds,
         reference = reference, clamp = clamp, diagnostics = diagnostics,
-        base = seed$current, fut = seed$future, gam_current = gam)
+        base = seed$current, fut = seed$future, gam_current = gam,
+        contrasts = contrasts)
       z[positions[keep], ] <- value
       block_sums <- attr(value, "model_sums")
       block_common <- attr(value, "model_sums_common")
@@ -583,8 +630,8 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     if (raster) .cast_writer_block(writer, z, first, count) else out[idx, ] <- z
     if (verbose) cli::cli_inform("Environmental response maps: raster batch {i}/{length(starts)}; {sum(keep)} finite cells; elapsed {round(proc.time()[['elapsed']] - started)} s.")
   }
-  summary <- .cast_response_summary(sums, drivers)
-  common_summary <- .cast_response_summary(common_sums, drivers)
+  summary <- .cast_response_summary(sums, drivers, contrasts = contrasts)
+  common_summary <- .cast_response_summary(common_sums, drivers, contrasts = contrasts)
   common_summary$full_domain_n <- summary$n
   common_summary$domain_share <- ifelse(summary$n > 0, common_summary$n/summary$n, NA_real_)
   data <- NULL
@@ -595,7 +642,7 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     xy <- intersect(c("lon", "lat"), names(current))
     data <- cbind(current[, xy, drop = FALSE], as.data.frame(out))
   }
-  evidence <- if (diagnostics && length(drivers)) data.frame(driver = drivers, consistency,
+  evidence <- if (diagnostics && has_only && has_ret && length(drivers)) data.frame(driver = drivers, consistency,
     row.names = NULL) else NULL
   if (!is.null(evidence)) for (name in c("negative", "zero", "positive", "reversal", "one_zero"))
     evidence[[paste0(name, "_fraction")]] <- ifelse(evidence$n_supported > 0,
@@ -604,7 +651,7 @@ cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
     model_summary_common = .cast_model_response_summary(common_models, weights),
     model_summary = .cast_model_response_summary(model_sums, weights), data = data, consistency = evidence,
     raster_file = if (raster) filename else NULL, layers = layer_names,
-    weights = weights, drivers = drivers, support_probs = support_probs,
+    weights = weights, drivers = drivers, contrasts = contrasts, support_probs = support_probs,
     shifts = shifts, diagnostics = diagnostics, sign_tolerance = if (diagnostics) 1e-12 else NULL,
     interpretation = "Fitted-model environmental scenario comparisons on the suitability scale"),
     class = c("cast_attribution", "list"))

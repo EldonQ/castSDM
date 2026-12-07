@@ -17,9 +17,9 @@
 #'   - `"collinear"` (default): ranks predictors by univariate binomial BIC
 #'     (linear + quadratic terms, optionally placing `preference_order` first),
 #'     drops zero-signal variables worse than the null BIC (`min_signal = TRUE`),
-#'     prunes pairwise `|r| > cor_threshold` in preference order, then prunes
-#'     residual `VIF > vif_threshold` removing the lowest-preference collinear
-#'     variable first (Dormann et al. 2013; Benito 2024).
+#'     then sequentially admits predictors in preference order only when pairwise
+#'     `|r| <= cor_threshold` and cumulative `VIF <= vif_threshold` against
+#'     already admitted variables (Dormann et al. 2013; Benito 2024).
 #'   - `"collinear_bic"`: runs `"collinear"` decorrelation first, followed by a
 #'     forward pass of conditional binomial BIC in preference order for compact,
 #'     low-concurvity models on high-dimensional predictor pools.
@@ -220,30 +220,26 @@ cast_select <- function(data, response = "presence",
     pref <- base_rank
   }
 
-  # Step 2: Preference-ordered pairwise correlation pruning (|r| <= cor_threshold)
+  # Step 2 + 3: Sequential forward preference-ordered correlation and VIF
+  # admission. Checking cumulative VIF upon each admission ensures that a swarm
+  # of moderately correlated lower-preference proxies can never linearly span
+  # and evict an already-admitted top-ranked predictor.
   kept <- character()
   for (v in pref) {
-    if (!length(kept) || max(abs(C_all[v, kept])) <= cor_threshold) {
-      kept <- c(kept, v)
-    } else {
-      reason[v] <- "collinear_cor_removed"
+    if (!length(kept)) {
+      kept <- v
+      next
     }
-  }
-
-  # Step 3: Preference-ordered VIF pruning (VIF <= vif_threshold)
-  if (length(kept) > 1L) {
-    C_sub <- C_all[kept, kept, drop = FALSE]
-    repeat {
-      if (length(kept) < 2L) break
-      vifs <- .cast_vif_values(C_sub)
-      names(vifs) <- kept
-      if (max(vifs) <= vif_threshold) break
-      over <- which(vifs > vif_threshold)
-      # Remove lowest-preference variable among those exceeding vif_threshold
-      drop_idx <- max(over)
-      reason[kept[drop_idx]] <- "collinear_vif_removed"
-      kept <- kept[-drop_idx]
-      C_sub <- C_sub[-drop_idx, -drop_idx, drop = FALSE]
+    if (max(abs(C_all[v, kept])) > cor_threshold) {
+      reason[v] <- "collinear_cor_removed"
+      next
+    }
+    cand_set <- c(kept, v)
+    vifs <- .cast_vif_values(C_all[cand_set, cand_set, drop = FALSE])
+    if (max(vifs) <= vif_threshold) {
+      kept <- cand_set
+    } else {
+      reason[v] <- "collinear_vif_removed"
     }
   }
 

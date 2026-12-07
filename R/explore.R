@@ -526,7 +526,8 @@ cast_explore <- function(case_dir, scenario = NULL, variables = NULL, shifts = N
     support_probs = project$comparison$support_probs,
     current = .cast_data_identity(current, memo), future = .cast_data_identity(future, memo),
     comparison = unname(tools::md5sum(project$comparison$results[[scenario]]$raster_file)))
-  if (!identical(value$contract, expected) || !identical(envelope$key, .cast_digest(expected))) return(NULL)
+  if (!identical(value$contract, expected) || !identical(envelope$key, .cast_digest(expected)) ||
+      identical(value$attribution$contrasts, "only")) return(NULL)
   value$attribution$raster_file <- file.path(dirname(path), basename(value$attribution$raster_file))
   cli::cli_inform("Verified saved environmental responses: reuse native maps and extract location values; no response prediction required.")
   value$attribution

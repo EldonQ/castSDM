@@ -95,7 +95,7 @@ cast_plot_effect_map <- function(path, layer, title, legend, signed = FALSE,
     function(guide) ggplot2::scale_fill_manual(
       values = c(`-1` = "#F4A582", `0` = "#DFE4EA", `1` = "#B35806", `2` = "#2166AC"),
       breaks = c("-1", "0", "1", "2"),
-      labels = c("Positivity caution (AOA)", "Uncertain / noise-dominated",
+      labels = c("Positivity caution", "Uncertain / noise-dominated",
                  "High-confidence decrease", "High-confidence increase"),
       drop = FALSE, na.value = NA, name = legend,
       guide = if (identical(guide, "none")) "none" else "legend")

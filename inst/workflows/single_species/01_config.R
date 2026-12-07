@@ -36,7 +36,9 @@ castsdm_species_configs <- function(root) {
     input_type = settings$input_type %||% "gbif", current_lulc_product = product,
     domain_mode = settings$domain %||% "national", analysis_domain_mask_file = settings$domain_mask,
     validation_target = settings$validation_target %||% "spatial_transfer",
-    predictor_file = settings$predictor_file,
+    predictor_file = settings$predictor_file %||%
+      if (is.null(manifest) && file.exists(file.path(root, "config", "predictor_pool.csv")))
+        file.path(root, "config", "predictor_pool.csv"),
     occurrence_uncertainty_m = NULL, occurrence_keep_unknown_uncertainty = TRUE,
     occurrence_year_range = NULL, occurrence_keep_unknown_year = TRUE,
     occurrence_year_semantics = "Source dates and record years retained; matching requires a reported sampling year",

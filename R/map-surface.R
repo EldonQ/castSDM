@@ -65,9 +65,9 @@
   # labels and legends remain vector. Sparse/nonregular inputs retain tiles.
   raster_df <- if (isTRUE(raster)) .cast_regular_raster_grid(df, cell_size)
   p <- p + if (!is.null(raster_df)) ggplot2::geom_raster(data = raster_df, mapping = map_aes,
-    na.rm = TRUE) else
+    na.rm = TRUE, show.legend = TRUE) else
     ggplot2::geom_tile(data = df, mapping = map_aes,
-      width = cell_size[1], height = utils::tail(cell_size, 1))
+      width = cell_size[1], height = utils::tail(cell_size, 1), show.legend = TRUE)
   p <- p + scale_fn("main")
   if (!is.null(boundary)) {
     p <- p + ggplot2::geom_sf(data = boundary, fill = NA,

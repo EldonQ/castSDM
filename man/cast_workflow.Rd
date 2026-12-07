@@ -33,7 +33,8 @@ positive cells are active),
 (metres for \code{blockcv}; NULL estimates the range), \code{holdout_block_size}
 (optional distinct outer scale), \code{background_points} (optional, defaults to the count of eligible occurrence cells or supplied target-group cells), \code{thin_km} (optional additional thinning in km),
 \code{predictor_min_coverage} (actual-domain coverage), \code{vif_threshold}, \code{predictor_missing}, and \code{resources} (cores, workers, memory_mb).
-Optional \code{predictor_file} is a CSV of current inventory \code{layer} IDs.
+Optional \code{predictor_file} is a CSV with a \code{layer} column (and optional
+\code{include} TRUE/FALSE column; defaults to \code{config/predictor_pool.csv} when present).
 Optional \code{target_group_file} contains comparable survey locations with
 projected \code{X} and \code{Y} coordinates in the environmental grid CRS.
 \code{validation_target} records \code{within_domain} or \code{spatial_transfer}.

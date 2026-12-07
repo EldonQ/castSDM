@@ -29,8 +29,7 @@ run$cv$engine_fits
 
 ## Sampling and missingness
 
-The case default declares 10,000 background points. The background count is an
-input policy, not a universal SDM optimum. Occurrence and background records are
+The case default derives its background budget from eligible occurrence cells (overridable in settings), reads a unified external predictor pool (`config/predictor_pool.csv`) with explicit `include` flags, and treats the background count as a declared input policy, not a universal SDM optimum. Occurrence and background records are
 subject to the declared study domain and environmental coverage.
 
 The default complete-case policy preserves eligible indicators and reports record
@@ -47,8 +46,8 @@ A retained contrast restores it against the actual future background. Sign
 reversal diagnoses background dependence; it does not identify a causal effect.
 Individual contrasts need not add to the complete scenario change.
 
-Marginal training-quantile support, MESS and multivariate AOA are different
-checks. Marginal support does not establish joint support. Engine disagreement
+Marginal training-quantile support, MESS, kNN-DI AOA and regularized
+Mahalanobis multivariate positivity are different checks. Marginal support does not establish joint support. Engine disagreement
 is not a sampling confidence interval. Maps keep unsupported locations explicit.
 
 ## Frozen scientific policies

@@ -45,7 +45,8 @@
 #'   (metres for `blockcv`; NULL estimates the range), `holdout_block_size`
 #'   (optional distinct outer scale), `background_points` (optional, defaults to the count of eligible occurrence cells or supplied target-group cells), `thin_km` (optional additional thinning in km),
 #'   `predictor_min_coverage` (actual-domain coverage), `vif_threshold`, `predictor_missing`, and `resources` (cores, workers, memory_mb).
-#'   Optional `predictor_file` is a CSV of current inventory `layer` IDs.
+#'   Optional `predictor_file` is a CSV with a `layer` column (and optional
+#'   `include` TRUE/FALSE column; defaults to `config/predictor_pool.csv` when present).
 #'   Optional `target_group_file` contains comparable survey locations with
 #'   projected `X` and `Y` coordinates in the environmental grid CRS.
 #'   `validation_target` records `within_domain` or `spatial_transfer`.

@@ -74,7 +74,9 @@
 }
 
 .cast_compare_common_mask <- function(plan, block_size, path = NULL,
-                                      bounds = NULL, support_path = NULL, blocks = NULL) {
+                                      bounds = NULL, support_path = NULL, blocks = NULL,
+                                      pos_params = NULL, positivity_path = NULL, cluster = NULL) {
+  pos_active <- !is.null(pos_params) && isTRUE(pos_params$active)
   if (!plan$raster) {
     ok <- .cast_finite_rows(plan$current[, plan$vars, drop = FALSE])
     supported <- if (!is.null(bounds)) .cast_attribution_inside(plan$current[, plan$vars, drop = FALSE], bounds) else NULL
@@ -99,31 +101,113 @@
   support_writer <- if (!is.null(bounds)) .cast_raster_writer(r, support_path,
     "common_support", datatype = "INT1U", overwrite = TRUE)
   if (!is.null(support_writer)) on.exit(.cast_writer_abort(support_writer), add = TRUE)
+  pos_writer <- if (pos_active && !is.null(positivity_path)) .cast_raster_writer(r, positivity_path,
+    "current_positivity", datatype = "INT1U", overwrite = TRUE)
+  if (!is.null(pos_writer)) on.exit(.cast_writer_abort(pos_writer), add = TRUE)
   rows <- max(1L, as.integer(block_size/terra::ncol(r)))
-  for (row in seq.int(1L, terra::nrow(r), by = rows)) {
-    count <- min(rows, terra::nrow(r)-row+1L)
-    saved <- .cast_compare_current_block(blocks, row, count, r, plan$mask)
+  starts <- seq.int(1L, terra::nrow(r), by = rows)
+  eval_block <- function(row, count, saved, fut_list) {
     indices <- saved$indices
-    ok <- supported <- rep(FALSE, count*terra::ncol(r))
-    if (length(indices)) {
+    if (!length(indices)) {
+      return(list(indices = integer(0), finite = logical(0),
+        supported = logical(0), positivity = logical(0)))
+    }
+    a <- saved$values
+    finite <- rep(TRUE, length(indices))
+    supported_current <- if (!is.null(bounds)) .cast_attribution_inside(a, bounds) else rep(FALSE, length(indices))
+    pos_current <- if (pos_active && !is.null(positivity_path)) .cast_positivity_inside(pos_params, a) else logical(0)
+    for (x in fut_list) {
+      b <- .cast_raster_cells(x, row, count, indices)
+      finite <- finite & .cast_finite_rows(b)
+      if (!is.null(bounds)) supported_current <- supported_current & .cast_attribution_inside(b, bounds[names(b)])
+    }
+    list(indices = indices, finite = finite, supported = supported_current, positivity = pos_current)
+  }
+  can_parallel <- !is.null(cluster) && !is.null(blocks) && length(starts) > 1L &&
+    all(vapply(future, function(x) {
+      s <- terra::sources(x)
+      length(s) && all(nzchar(s)) && all(file.exists(s))
+    }, logical(1)))
+  if (can_parallel) {
+    initialize <- function(state) {
+      state$future <- lapply(state$future, terra::unwrap)
+      env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+      env$common_state <- state
+      NULL
+    }
+    initialize <- utils::removeSource(initialize); environment(initialize) <- baseenv()
+    parallel::clusterCall(cluster, initialize, list(
+      blocks = blocks,
+      future = lapply(future, terra::wrap, proxy = TRUE),
+      bounds = bounds,
+      pos_params = if (pos_active && !is.null(positivity_path)) pos_params else NULL
+    ))
+    cleanup <- function() {
+      env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
+      if (exists("common_state", envir = env, inherits = FALSE)) rm(list = "common_state", envir = env)
+      NULL
+    }
+    cleanup <- utils::removeSource(cleanup); environment(cleanup) <- baseenv()
+    on.exit(try(parallel::clusterCall(cluster, cleanup), silent = TRUE), add = TRUE)
+    task <- function(job) {
+      st <- utils::getFromNamespace(".cast_worker_env", "castSDM")$common_state
+      saved <- utils::getFromNamespace(".cast_compare_current_block", "castSDM")(
+        st$blocks, job$row, job$count)
+      indices <- saved$indices
+      if (!length(indices)) {
+        return(list(indices = integer(0), finite = logical(0),
+          supported = logical(0), positivity = logical(0)))
+      }
       a <- saved$values
       finite <- rep(TRUE, length(indices))
-      supported_current <- if (!is.null(bounds)) .cast_attribution_inside(a, bounds) else rep(FALSE, length(indices))
-      for (x in future) {
-        b <- .cast_raster_cells(x, row, count, indices)
-        finite <- finite & .cast_finite_rows(b)
-        if (!is.null(bounds)) supported_current <- supported_current & .cast_attribution_inside(b, bounds[names(b)])
+      supported_current <- if (!is.null(st$bounds))
+        utils::getFromNamespace(".cast_attribution_inside", "castSDM")(a, st$bounds) else rep(FALSE, length(indices))
+      pos_current <- if (!is.null(st$pos_params))
+        utils::getFromNamespace(".cast_positivity_inside", "castSDM")(st$pos_params, a) else logical(0)
+      for (x in st$future) {
+        b <- utils::getFromNamespace(".cast_raster_cells", "castSDM")(x, job$row, job$count, indices)
+        finite <- finite & utils::getFromNamespace(".cast_finite_rows", "castSDM")(b)
+        if (!is.null(st$bounds))
+          supported_current <- supported_current &
+            utils::getFromNamespace(".cast_attribution_inside", "castSDM")(b, st$bounds[names(b)])
       }
-      ok[indices] <- finite
-      supported[indices] <- supported_current
+      list(indices = indices, finite = finite, supported = supported_current, positivity = pos_current)
     }
-    .cast_writer_block(writer, as.integer(ok), row, count)
-    if (!is.null(support_writer)) .cast_writer_block(support_writer,
-      as.integer(ok & !is.na(supported) & supported), row, count)
+    task <- utils::removeSource(task); environment(task) <- baseenv()
+  } else cluster <- NULL
+  width <- if (is.null(cluster)) 1L else length(cluster)
+  nc <- terra::ncol(r)
+  for (i in seq.int(1L, length(starts), by = width)) {
+    indices <- seq.int(i, min(length(starts), i + width - 1L))
+    jobs <- lapply(starts[indices], function(row)
+      list(row = row, count = min(rows, terra::nrow(r) - row + 1L)))
+    answers <- if (is.null(cluster)) lapply(jobs, function(job) {
+      saved <- .cast_compare_current_block(blocks, job$row, job$count, r, plan$mask)
+      eval_block(job$row, job$count, saved, future)
+    }) else parallel::parLapply(cluster, jobs, task)
+    for (j in seq_along(jobs)) {
+      ans <- answers[[j]]
+      n_cells <- jobs[[j]]$count * nc
+      ok <- supported <- rep(FALSE, n_cells)
+      if (length(ans$indices)) {
+        ok[ans$indices] <- ans$finite
+        supported[ans$indices] <- ans$supported
+      }
+      .cast_writer_block(writer, as.integer(ok), jobs[[j]]$row, jobs[[j]]$count)
+      if (!is.null(support_writer)) .cast_writer_block(support_writer,
+        as.integer(ok & !is.na(supported) & supported), jobs[[j]]$row, jobs[[j]]$count)
+      if (!is.null(pos_writer)) {
+        pos_vec <- rep(FALSE, n_cells)
+        if (length(ans$indices)) pos_vec[ans$indices] <- ans$positivity
+        .cast_writer_block(pos_writer, as.integer(pos_vec), jobs[[j]]$row, jobs[[j]]$count)
+      }
+    }
   }
   .cast_writer_finish(writer)
   if (!is.null(support_writer)) .cast_writer_finish(support_writer)
-  list(domain = path, support = if (!is.null(bounds)) support_path)
+  if (!is.null(pos_writer)) .cast_writer_finish(pos_writer)
+  list(domain = path, support = if (!is.null(bounds)) support_path,
+    positivity = if (pos_active && !is.null(positivity_path)) positivity_path)
 }
 
 .cast_compare_baseline_block <- function(fit, saved, weights, clamp, gam_current, row, count) {
@@ -298,7 +382,7 @@
 .cast_compare_one <- function(fit, plan, scenario, weights, threshold, bounds, clamp,
                               baseline, domain, block_size, filename = NULL,
                               common_support = NULL, thresholds = numeric(), blocks = NULL, progress = NULL, gam_current = NULL,
-                              range_support = FALSE) {
+                              range_support = FALSE, current_positivity = NULL) {
   current <- plan$current; future <- plan$future[[scenario]]
   shared_static <- plan$raster && .cast_shared_raster_layers(current, future, plan$static)
   changing <- setdiff(plan$vars, plan$static)
@@ -337,6 +421,8 @@
     base_r <- terra::rast(baseline)
     domain_r <- if (is.character(domain)) terra::rast(domain) else plan$mask
     support_r <- if (is.character(common_support)) terra::rast(common_support) else NULL
+    pos_r <- if (is.character(current_positivity) && file.exists(current_positivity))
+      terra::rast(current_positivity) else NULL
     datatype <- getOption("castSDM.raster_datatype", "FLT4S")
     writer <- .cast_raster_writer(current, filename, layers, datatype = datatype, overwrite = TRUE)
     on.exit(.cast_writer_abort(writer), add = TRUE)
@@ -401,8 +487,13 @@
         .cast_threshold_accumulate(cuts, p$faces, p$support, cs)
         .cast_sign_accumulate(sign_acc, p$sign, p$support, cs)
         joint_col <- if (paired) 1L else 3L
+        pos_cur <- if (!is.null(pos_r)) {
+          .cast_mask_rows(pos_r, first, count, n)[positions[keep]]
+        } else {
+          .cast_positivity_inside(pos_params, aa)
+        }
         pos_ok <- timed("support_diagnostics",
-          .cast_positivity_inside(pos_params, aa) & .cast_positivity_inside(pos_params, bb))
+          pos_cur & .cast_positivity_inside(pos_params, bb))
         if (!is.null(p$support) && !all(is.na(p$support))) pos_ok <- pos_ok & !is.na(p$support) & p$support
         tier <- .cast_effect_tier(p$effects[, joint_col], p$sd[, joint_col], pos_ok,
           p$sign$agreement[, joint_col], p$sign$conflict[, joint_col])
@@ -470,7 +561,7 @@
   value <- .cast_compare_one(job$fit, plan, job$scenario, job$weights,
     job$threshold, job$bounds, job$clamp, job$baseline, job$domain,
     job$block_size, job$file, job$common_support, job$thresholds, job$blocks, job$progress, job$gam_current,
-    job$range_support)
+    job$range_support, job$current_positivity)
   .cast_cache_write(value, job$receipt, job$key, if (plan$raster) job$file else character())
   .cast_compare_progress(job$progress, job$scenario, "completed")
   list(value = value, elapsed = as.numeric(difftime(Sys.time(), start, units = "secs")),
@@ -688,7 +779,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     lock <- .cast_lock(file.path(output_dir, ".comparison.lock"))
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  block_size <- max(1L, as.integer(min(200000L, budget$worker_memory_mb*1e6/
+  block_size <- max(1L, as.integer(min(1000000L, budget$worker_memory_mb*1e6/
     (8 * (4*length(plan$vars) + 16*length(weights) + 32) * 4))))
   if (!length(unlist(plan$groups))) cli::cli_inform("No fitted predictor changes in these scenarios: paired predictions will be identical. This is model non-response, not evidence of no ecological effect.")
   if (verbose) cli::cli_inform("Compare {length(plan$future)} future{?s}; groups {.val {names(groups)}}; {length(weights)} active models; {length(plan$static)} static predictors; {domain} domain.")
@@ -742,20 +833,36 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
   event("current_prediction", start, reused)
   if (verbose && !is.null(gam_current)) cli::cli_inform("Current GAM contributions: shared across {length(plan$future)} futures; regular prediction preserved.")
   start <- Sys.time()
+  pos_params <- .cast_positivity_params(fit$scaling$reference)
+  pos_active <- plan$raster && isTRUE(pos_params$active)
   common_key <- .cast_digest(list(current_key, future_keys, mask_key, bounds,
+    if (pos_active) pos_params,
     .cast_code_identity(.cast_compare_common_mask), .cast_code_identity(.cast_shared_raster_layers)))
   common_receipt <- if (!is.null(cache_dir)) file.path(cache_dir, "domain.rds")
-  needs_common <- domain == "common" || !is.null(bounds)
+  needs_common <- domain == "common" || !is.null(bounds) || pos_active
+  common_bands <- c(list("common_domain"),
+    if (!is.null(bounds)) list("common_support"),
+    if (pos_active) list("current_positivity"))
   common <- if (needs_common && resume) {
     if (plan$raster) .cast_compare_input_receipt(common_receipt, common_key, plan$current,
-      list("common_domain", "common_support")) else .cast_cache_read(common_receipt, common_key)
+      common_bands) else .cast_cache_read(common_receipt, common_key)
   }
   reused <- !is.null(common)
   if (reused && plan$raster) common <- lapply(common, function(x) if (!is.null(x)) file.path(cache_dir, x))
   if (needs_common && !reused) {
+    if (is.null(cluster) && plan$raster && budget$workers > 1L && length(blocks$starts) > 1L) {
+      worker_start <- Sys.time()
+      cluster <- .cast_start_compare_cluster(min(budget$workers, max(length(blocks$starts), length(plan$future))))
+      on.exit(parallel::stopCluster(cluster), add = TRUE)
+      worker_elapsed <- worker_elapsed + as.numeric(difftime(Sys.time(), worker_start, units = "secs"))
+      if (verbose) cli::cli_inform("Verified {length(cluster)} prediction workers; the same pool will process scenarios.")
+    }
     common <- .cast_compare_input_stage(.cast_compare_common_mask(plan, block_size,
       if (plan$raster) file.path(cache_dir, "common_domain.tif"), bounds,
-      if (plan$raster) file.path(cache_dir, "common_support.tif"), blocks), "common_domain", output_dir)
+      if (plan$raster) file.path(cache_dir, "common_support.tif"), blocks,
+      pos_params = if (pos_active) pos_params,
+      positivity_path = if (pos_active) file.path(cache_dir, "current_positivity.tif"),
+      cluster = cluster), "common_domain", output_dir)
     .cast_cache_write(if (plan$raster) structure(lapply(common, function(x) if (!is.null(x)) basename(x)),
       raster_verified = TRUE) else common,
       common_receipt, common_key, if (plan$raster) unlist(common, use.names = FALSE) else character())
@@ -799,6 +906,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
         block_size = block_size, file = file,
         key = key, receipt = receipt, threads = budget$threads, scratch_dir = budget$scratch_dir,
         blocks = blocks, gam_current = gam_current, range_support = identical(support_probs, c(0, 1)),
+        current_positivity = common$positivity,
         progress = if (!is.null(output_dir)) file.path(output_dir, "progress", paste0(scenario, ".rds")),
         failure = if (!is.null(output_dir)) file.path(output_dir, "failures", paste0(scenario, ".rds")))
       next

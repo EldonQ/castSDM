@@ -130,8 +130,12 @@
   display <- do.call(c, Filter(Negate(is.null), list(continuous, categorical, flags, novelty)))
   if (!is.null(shared) && length(shared_layers)) display <- c(display, terra::rast(shared$path)[[shared_layers]])
   display <- display[[names(original)]]
+  comp <- .cast_default_compression()
+  gdal_opt <- c(paste0("COMPRESS=", comp),
+    if (identical(comp, "ZSTD")) "ZSTD_LEVEL=1",
+    "TILED=YES", "INTERLEAVE=BAND")
   terra::writeRaster(display, output, overwrite = TRUE,
-    wopt = list(datatype = "FLT4S", gdal = c("COMPRESS=LZW", "TILED=YES", "INTERLEAVE=BAND")))
+    wopt = list(datatype = "FLT4S", gdal = gdal_opt))
   coverage <- if (!is.null(shared) && identical(references, shared$references)) shared$coverage else
     .cast_display_coverage(original, display, resolution, references)
   utils::write.csv(coverage, paste0(output, ".csv"), row.names = FALSE)
@@ -144,8 +148,8 @@
 # Masks have exactly the native scopes used by their numerical summaries.
 .cast_figure_driver_display <- function(attribution, output, resolution, drivers = attribution$drivers, include_diagnostics = TRUE) {
   r <- terra::rast(attribution$raster_file)
-  contrasts <- c("total_change", paste0("effect_", drivers), paste0("retained_", drivers), "remainder")
-  layers <- c(paste0("effect_", drivers), if (include_diagnostics) paste0("retained_", drivers))
+  contrasts <- intersect(c("total_change", paste0("effect_", drivers), paste0("retained_", drivers), "remainder"), names(r))
+  layers <- intersect(c(paste0("effect_", drivers), if (include_diagnostics) paste0("retained_", drivers)), names(r))
   n_contrasts <- length(layers)
   references <- stats::setNames("all_driver_paired_support", layers[1L])
   diagnostics <- list()
@@ -158,9 +162,9 @@
   }
   # Read the saved effects once in bounded blocks. Do not materialise the
   # national multiband stack or repeatedly mask it for each driver.
-  needed <- unique(c(contrasts, "support_total", layers,
+  needed <- unique(intersect(c(contrasts, "support_total", layers,
     if (length(diagnostics)) paste0("support_effect_", names(diagnostics)),
-    if (length(diagnostics)) paste0("support_retained_", names(diagnostics))))
+    if (length(diagnostics)) paste0("support_retained_", names(diagnostics))), names(r)))
   r <- r[[needed]]
   terra::readStart(r)
   on.exit(terra::readStop(r), add = TRUE)
@@ -184,6 +188,34 @@
   }
   .cast_writer_finish(writer)
   .cast_figure_display(path, output, resolution, references = references)
+}
+
+.cast_figure_focus_driver <- function(fit, current, future, domain, drivers, weights,
+                                      clamp, support_probs, max_samples = 10000L) {
+  if (length(drivers) <= 1L) return(drivers)
+  tmpl <- if (!is.null(domain)) domain[[1L]] else current[[1L]]
+  pts <- tryCatch(terra::spatSample(tmpl, size = max_samples, method = "regular",
+    xy = TRUE, na.rm = TRUE), error = function(e) NULL)
+  if (is.null(pts) || !nrow(pts)) return(drivers[1L])
+  xy <- as.matrix(pts[, c("x", "y"), drop = FALSE])
+  a_sub <- as.data.frame(terra::extract(current[[fit$env_vars]], xy), check.names = FALSE)
+  b_sub <- a_sub
+  changed <- drivers[vapply(drivers, function(v) !.cast_shared_raster_layers(current, future, v), logical(1))]
+  if (length(changed)) {
+    b_sub[, changed] <- as.data.frame(terra::extract(future[[changed]], xy), check.names = FALSE)
+  }
+  ok <- .cast_finite_rows(a_sub) & .cast_finite_rows(b_sub)
+  if (!any(ok)) return(drivers[1L])
+  sub_attr <- .cast_attribution(fit, a_sub[ok, , drop = FALSE], b_sub[ok, , drop = FALSE],
+    drivers = drivers, weights = weights, clamp = clamp,
+    support_probs = support_probs, diagnostics = FALSE, verbose = FALSE, contrasts = "only")
+  z <- sub_attr$common_summary %||% sub_attr$summary
+  z <- z[z$contrast == "only", , drop = FALSE]
+  if (any(is.finite(z$mean_abs) & z$mean_abs > 0)) {
+    z$driver[which.max(replace(z$mean_abs, !is.finite(z$mean_abs), -Inf))]
+  } else {
+    drivers[1L]
+  }
 }
 
 .cast_figure_data <- function(object, comparison, scenario, directory,
@@ -318,15 +350,29 @@
     domain <- if (!is.null(report$raster_file)) terra::rast(report$raster_file)[["current"]] else NULL
     if (!is.null(domain)) domain <- terra::ifel(is.finite(domain), 1, NA)
     if (!is.null(prepared) && !is.null(domain)) prepared$blocks_subset_ok <- TRUE
+    all_drivers <- as.character(unlist(comparison$groups, use.names = FALSE))
+    focus_only <- identical(display_request$driver_mode, "focus")
+    target_drivers <- if (focus_only && length(all_drivers) > 1L) {
+      .cast_figure_focus_driver(fit, current, future, domain, all_drivers,
+        comparison$weights, object$protocol$clamp %||% FALSE,
+        comparison$support_probs %||% c(.01, .99))
+    } else {
+      all_drivers
+    }
     attribution <- .cast_attribution(fit, current, future,
-      drivers = as.character(unlist(comparison$groups, use.names = FALSE)),
+      drivers = target_drivers,
       weights = comparison$weights, mask = domain,
       clamp = object$protocol$clamp %||% FALSE, support_probs = comparison$support_probs %||% c(.01, .99),
       resources = resources,
-      overwrite = TRUE, diagnostics = TRUE, prepared = prepared,
+      overwrite = TRUE, diagnostics = !focus_only,
+      contrasts = if (focus_only) "only" else c("only", "retained"),
+      prepared = prepared,
       filename = if (!is.null(domain)) file.path(directory, "driver_attribution.tif"))
   }
-  if (!is.null(attribution$raster_file) && !is.null(current) && !is.null(future)) {
+  all_changing <- as.character(unlist(comparison$groups, use.names = FALSE))
+  if (!is.null(attribution$raster_file) && !is.null(current) && !is.null(future) &&
+      isTRUE(attribution$diagnostics) && !identical(attribution$contrasts, "only") &&
+      all(all_changing %in% attribution$drivers)) {
     contract <- list(fit = .cast_fit_identity(fit), scenario = scenario,
       weights = comparison$weights, clamp = comparison$clamp,
       support_probs = comparison$support_probs,

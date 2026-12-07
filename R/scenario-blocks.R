@@ -12,8 +12,7 @@
     digest = digest::digest(payload, algo = "sha256", serialize = FALSE), files = character())
   temp <- tempfile(".cast-block-", tmpdir = dirname(path), fileext = ".rds")
   on.exit(unlink(temp), add = TRUE)
-  con <- gzfile(temp, "wb", compression = 1L)
-  tryCatch(saveRDS(receipt, con, version = 3L), finally = close(con))
+  saveRDS(receipt, temp, version = 3L, compress = FALSE)
   .cast_publish_raster(temp, path, overwrite = TRUE)
 }
 

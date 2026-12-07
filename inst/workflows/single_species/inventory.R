@@ -20,6 +20,7 @@ case_inventory_files <- function(root) {
     current_all = file.path(cfg_dir, "pool_current_all.csv"),
     eligible_glu = file.path(cfg_dir, "pool_current_eligible_glu.csv"),
     eligible_hlu = file.path(cfg_dir, "pool_current_eligible_hlu.csv"),
+    pool_config = file.path(cfg_dir, "predictor_pool.csv"),
     future = file.path(cfg_dir, "future_layers.csv"),
     version = file.path(cfg_dir, "inventory_version.csv")
   )
@@ -309,6 +310,10 @@ case_inventory_build <- function(root, data_root,
                    files$eligible_glu, row.names = FALSE)
   utils::write.csv(current[current$eligible_hlu, , drop = FALSE],
                    files$eligible_hlu, row.names = FALSE)
+  if (!file.exists(files$pool_config)) {
+    pool_cfg <- case_default_pool_policy(current[current$eligible_glu, , drop = FALSE])
+    utils::write.csv(pool_cfg, files$pool_config, row.names = FALSE)
+  }
   if (!include_future) {
     if (verbose) message("Current inventory written: ", nrow(current), " layers; future inputs not inspected.")
     return(invisible(list(paths = files, current = current)))
@@ -362,6 +367,14 @@ case_inventory_build <- function(root, data_root,
   }
   invisible(list(paths = files, current = current, future = future,
                  version = version))
+}
+
+case_default_pool_policy <- function(df) {
+  df$include <- TRUE
+  df$policy_reason <- "included"
+  cols <- intersect(c("layer", "group", "product", "construct_id", "scale", "stat",
+                      "year", "role", "future_policy", "include", "policy_reason", "path"), names(df))
+  df[, cols, drop = FALSE]
 }
 
 case_inventory_read_future <- function(cfg) {

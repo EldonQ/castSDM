@@ -210,6 +210,8 @@ run_species <- function(cfg, design_only = FALSE) {
     source_metadata_available = "sampling_year_verified" %in% names(qc),
     interpretation = "Pooled historical records; spatial hold-out is not external or temporal validation."),
     file.path(out, "case_design.csv"), row.names = FALSE)
+  if (!is.null(cfg$predictor_file) && file.exists(cfg$predictor_file))
+    file.copy(cfg$predictor_file, file.path(out, "predictor_pool_config.csv"), overwrite = TRUE)
   data <- data.table::fread(file.path(preparation,
     paste0(cfg$species_name, "_model_data.csv")), data.table = FALSE)
   p <- cfg$protocol

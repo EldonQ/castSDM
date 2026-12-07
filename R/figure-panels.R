@@ -96,9 +96,9 @@
     labels <- switch(kind,
       context = c("Consistent decrease", "No response", "Consistent increase", "Opposite signs", "One background zero"),
       range = c("Loss", "Stable absent", "Gain", "Stable present"),
-      effect_tier = c("Positivity caution (AOA)", "Uncertain / noise-dominated",
+      effect_tier = c("Positivity caution", "Uncertain / noise-dominated",
         "High-confidence decrease", "High-confidence increase"),
-      positivity = c("Outside multivariate AOA", "Inside multivariate positivity", "Mixed native cells"),
+      positivity = c("Outside training support", "Inside training support", "Mixed native cells"),
       support = support_labels, novelty = c("Within observed range", "Novel (MESS < 0)"),
       conflict = c("No opposite signs", "Positive/negative conflict"))
     colors <- switch(kind,
@@ -362,8 +362,8 @@
     range_support <- is.data.frame(cmp$support_scope) && nrow(cmp$support_scope) &&
       all(cmp$support_scope$criterion == "observed_training_range")
     if (has_pos) {
-      support_panel <- map("positivity", "Multivariate positivity (AOA)", "positivity",
-        legend = "Multivariate positivity")
+      support_panel <- map("positivity", "Multivariate positivity", "positivity",
+        legend = "Training support")
       support_note <- "Multivariate positivity combines regularized Mahalanobis overlap (Tukey upper fence in training predictor space) with marginal support across current and future environments."
     } else {
       support_title <- if (range_support) "Training observed range" else "Training quantile envelope"

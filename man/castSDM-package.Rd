@@ -4,11 +4,11 @@
 \name{castSDM-package}
 \alias{castSDM}
 \alias{castSDM-package}
-\title{castSDM: Counterfactual Spatial Effect Maps for Species Distribution Models}
+\title{castSDM: Debiased Causal Shift Effects for Species Distribution Models}
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-General-purpose species distribution modeling focused on counterfactual spatial effect maps. Given baseline and scenario or interventional environmental grids, frozen Random Forest, MaxEnt and generalized additive model ensembles estimate pixel-level suitability effects alongside empirical training-support (positivity) overlap, within-model cross-algorithm directional agreement, paired effect spread and optional 2 x 2 factorial interaction decomposition. Includes preference-ordered collinearity and BIC predictor screening, parallel nested spatial cross-validation, auto-zoomed global mapping and bounded- memory float32 ZSTD raster processing. Contrasts estimate model-implied counterfactual suitability effects conditional on the assumed predictor set and support overlap.
+General-purpose species distribution modeling toolkit pairing a lean, leak-free spatial SDM backbone (RF, MaxEnt, GAM) with spatial block cross-fitted Doubly-Robust Shift-Intervention causal inference (DR-Shift and DR-Learner) to estimate debiased global and spatially heterogeneous environmental shift effects for arbitrary nonlinear niches and arbitrary predictor sets. Includes preference-ordered collinearity screening, nested spatial CV, bounded-memory float32 ZSTD raster streaming, publication cartography, and an interactive Shiny explorer.
 }
 \seealso{
 Useful links:

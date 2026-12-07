@@ -25,6 +25,8 @@ case_figures <- function(comparison, out_dir, scenario, result = NULL, cfg = NUL
     stacks <- case_figure_stacks(out_dir, result, comparison, scenario)
     current <- stacks$current; future <- stacks$future
   }
+  fig_resources <- cfg$resources %||% list(cores = 4L, memory_mb = 2048)
+  if (!is.null(cfg$projection_cores)) fig_resources$cores <- cfg$projection_cores
   figures <- castSDM::cast_figures(result, comparison,
     output_dir = file.path(out_dir, "figures"), scenario = scenario,
     current = current, future = future, attribution = attribution,
@@ -34,6 +36,6 @@ case_figures <- function(comparison, out_dir, scenario, result = NULL, cfg = NUL
     response_grid = cfg$figure_response_grid %||% 50L,
     display_resolution = cfg$figure_display_resolution %||% .02,
     width_mm = 183, dpi = 600,
-    resources = cfg$resources %||% list(cores = 4, memory_mb = 2048))
+    resources = fig_resources)
   invisible(figures)
 }

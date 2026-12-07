@@ -281,6 +281,12 @@ case_declared_layers <- function(cfg) {
   file <- utils::read.csv(cfg$predictor_file, stringsAsFactors = FALSE,
     colClasses = "character", fileEncoding = "UTF-8-BOM")
   if (!"layer" %in% names(file)) stop("The predictor list needs a 'layer' column.")
+  if ("include" %in% names(file)) {
+    inc <- tolower(trimws(file$include))
+    keep <- inc %in% c("true", "t", "1", "yes")
+    if (!any(keep)) stop("The predictor_pool config has no rows with include = TRUE.")
+    return(trimws(file$layer[keep]))
+  }
   trimws(file$layer)
 }
 

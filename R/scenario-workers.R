@@ -36,9 +36,19 @@
   on.exit(if (!ready) parallel::stopCluster(cl), add = TRUE)
   initialize <- function(libs, package_path) {
     preloaded <- "castSDM" %in% loadedNamespaces()
-    library <- dirname(package_path)
-    .libPaths(unique(c(library, libs)))
-    ns <- loadNamespace("castSDM", lib.loc = library)
+    is_installed <- file.exists(file.path(package_path, "Meta", "package.rds"))
+    if (is_installed) {
+      library <- dirname(package_path)
+      .libPaths(unique(c(library, libs)))
+      ns <- loadNamespace("castSDM", lib.loc = library)
+    } else {
+      .libPaths(libs)
+      if (!requireNamespace("pkgload", quietly = TRUE)) {
+        stop("pkgload is required for development-mode parallel workers.")
+      }
+      pkgload::load_all(package_path, quiet = TRUE, export_all = FALSE)
+      ns <- asNamespace("castSDM")
+    }
     functions <- c(".cast_code_dependencies", ".cast_compare_one", ".cast_compare_baseline_block",
       ".cast_attribution_worker_block")
     available <- all(vapply(functions, exists, logical(1), envir = ns, inherits = FALSE))

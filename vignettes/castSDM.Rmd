@@ -1,8 +1,8 @@
 ---
-title: "Counterfactual Spatial Effect Maps with castSDM"
+title: "Debiased Causal Shift Effects with castSDM"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Counterfactual Spatial Effect Maps with castSDM}
+  %\VignetteIndexEntry{Debiased Causal Shift Effects with castSDM}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -20,18 +20,18 @@ knitr::opts_chunk$set(
 ```
 
 `castSDM` is a general-purpose species distribution modeling (SDM) toolkit
-focused on **auditable counterfactual spatial effect maps**. Given a fitted
-ensemble (Random Forest, MaxEnt, GAM), it compares baseline and scenario or
-single-shift environmental grids with frozen model weights and maps three
-linked diagnostics:
+pairing a leak-free spatial SDM backbone (Random Forest, MaxEnt, GAM) with
+**Spatial Cross-Fitted Doubly-Robust Shift-Intervention Causal Inference (`DR-Shift`)**.
+Under any user-declared additive environmental shift ($X \mapsto X^\delta$) or
+paired future scenario raster, `cast_causal_shift()` estimates:
 
-1. **Counterfactual suitability effect** ($\Delta(s) = \hat{f}(X_1(s)) - \hat{f}(X_0(s))$);
-2. **Multivariate positivity (AOA)** via regularized Mahalanobis training
-   overlap combined with marginal support; and
-3. **Three-tier credible effect classification** (`effect_tier`): high-confidence
-   increase/decrease (in-positivity, cross-model directional agreement, and
-   $|\Delta(s)| > \text{SD}(s)$), uncertain/noise-dominated, and positivity
-   caution (extrapolation).
+1. **Debiased global average shift effect (ATE)** via the Neyman-orthogonal
+   pseudo-outcome $\phi_i(\delta)$ with out-of-fold classification density ratios,
+   quantile clipping, and Hájek normalization (reporting effective sample size
+   `ess_ratio` and spatial cluster-robust standard errors); and
+2. **Spatially heterogeneous shift effect surface (`DR-Learner`)** projecting
+   nonparametric CATEs and cluster $Z$-significance maps across arbitrary
+   nonlinear ecological niches via `cast_causal_shift_raster()`.
 
 ## 1. Load the bundled real-data example
 
@@ -45,25 +45,26 @@ library(terra)
 
 ext_dir <- system.file("extdata/schizothoracinae", package = "castSDM")
 ex <- readRDS(file.path(ext_dir, "records.rds"))
-train_df <- ex$data[ex$partition == "train", c("presence", ex$variables)]
+at <- ex$partition == "train"
+train_df <- ex$data[at, c("lon", "lat", "presence", ex$variables)]
+fut_df   <- ex$future[at, ex$variables, drop = FALSE]
+folds    <- ex$fold[at]
 current_r <- rast(file.path(ext_dir, "current.tif"))
 future_r  <- rast(file.path(ext_dir, "future.tif"))
 ```
 
-## 2. Screen predictors and fit a frozen ensemble
+## 2. Screen predictors and fit a frozen SDM ensemble
 
 Default screening uses preference-ordered collinearity pruning (`|r| <= 0.7`,
-`VIF <= 5`; Dormann et al. 2013; Benito 2024) ranked by univariate linear +
-quadratic binomial BIC, with `"collinear_bic"` adding a compact conditional BIC
-pass. Supplying `preference_order` prioritizes target scenario predictors ahead
-of correlated static proxies without order bias.
+`VIF <= 5`; Dormann et al. 2013) ranked by univariate linear + quadratic
+binomial BIC, with `"collinear_bic"` adding a conditional BIC pass.
 
 ```{r fit-models}
 screen <- cast_select(train_df, method = "collinear", env_vars = ex$variables,
                       verbose = FALSE)
 fit <- cast_fit(
   train_df,
-  env_vars = screen$selected,
+  screen = screen,
   models = c("rf", "maxent", "gam"),
   rf_ntree = 200L,
   maxent_classes = "lq",
@@ -73,12 +74,12 @@ fit <- cast_fit(
 )
 ```
 
-## 3. Paired counterfactual scenario comparison with positivity and tiers
+## 3. Paired counterfactual scenario comparison
 
 `cast_compare()` freezes the fitted ensemble and evaluates `current_r` against
-one or more future scenario stacks, writing continuous effects, cross-model
-spread (`sd_joint_change`), `positivity`, and `effect_tier` in bounded-memory
-float32 ZSTD GeoTIFF blocks.
+future scenario stacks, writing continuous effects, cross-model spread,
+multivariate positivity, and credible effect tiers in bounded-memory float32
+ZSTD GeoTIFF blocks.
 
 ```{r scenario-compare}
 w <- setNames(rep(1 / length(fit$models), length(fit$models)), names(fit$models))
@@ -93,52 +94,58 @@ cmp <- cast_compare(
 )
 
 cmp$summary[, c("scenario", "component", "mean", "mean_abs", "mean_model_sd")]
-cmp$credibility[, c("scenario", "share_confident_total", "share_uncertain",
-                    "share_positivity_caution")]
 ```
 
-## 4. Single-driver interventional effect maps
+## 4. Debiased causal shift inference (`DR-Shift`)
 
-To isolate a unit intervention `do(X_j = X_j + shift)` while holding all other
-fitted predictors fixed, use `cast_effect_map()`. It returns six layers per
-driver (`dHSS_`, `absdHSS_`, `support_`, `sd_`, `positivity_`, and
-`effect_tier_`) along with per-driver summary tables.
+Unlike global linear causal estimators that average opposite slopes across
+unimodal ecological niches, `cast_causal_shift()` estimates nonparametrically
+debiased shift effects both for single-driver perturbations (`+0.5 SD`) and
+full multi-driver counterfactual scenarios (`fut_df`), while surfacing effective
+sample size overlap (`ess_ratio`) and spatial cluster-robust confidence intervals.
 
-```{r single-shift}
+```{r dr-shift}
 drv <- fit$env_vars[1L]
-eff <- cast_effect_map(
-  fit,
-  current_stack = current_r,
-  drivers = drv,
-  shift = 0.5,
-  shift_type = "sd",
+delta <- 0.5 * stats::sd(train_df[[drv]])
+
+dr_std <- cast_causal_shift(
+  train_df,
+  shift = stats::setNames(delta, drv),
+  covariates = fit$env_vars,
+  folds = folds,
+  ntree = 120L,
+  seed = 42L,
   verbose = FALSE
 )
+summary(dr_std)[, c("shift", "ate", "ate_plugin", "se_cluster", "p_value", "ess_ratio")]
 
-attr(eff, "effect_table")
-attr(eff, "credibility")
-```
-
-Saved layers can be plotted directly with `cast_plot_effect_map()` using
-`basemap = "world"` (default, auto-zoomed to data extent), `"china"`, or
-`"none"`:
-
-```{r plot-effect, eval=FALSE}
-cast_plot_effect_map(
-  terra::sources(eff)[1L],
-  layer = paste0("effect_tier_", drv),
-  title = paste("Credible effect tier (+0.5 SD", drv, ")"),
-  legend = "Effect tier",
-  method = "near",
-  basemap = "none"
+dr_scen <- cast_causal_shift(
+  train_df,
+  shift = fut_df[, fit$env_vars, drop = FALSE],
+  covariates = fit$env_vars,
+  folds = folds,
+  ntree = 120L,
+  seed = 42L,
+  verbose = FALSE
 )
+summary(dr_scen)[, c("shift", "ate", "ate_plugin", "se_cluster", "low_half_ate", "high_half_ate", "ess_ratio")]
 ```
 
-## 5. Full multi-scenario workflows
+Project the fitted `DR-Learner` CATE surface over raster stacks with
+`cast_causal_shift_raster()` and visualize both response curves and spatial
+significance maps via `plot()`:
 
-For regional or national 1-km studies with spatial block cross-validation,
-automatic hold-out evaluation, parallel scenario execution, and publication-ready
-figures, use `cast_run()`, `cast_figures()`, `cast_workflow()`, or the
-interactive explorer `cast_app()`. Contrasts estimate model-implied
-counterfactual suitability effects conditional on the selected predictors and
-empirical support overlap.
+```{r dr-shift-raster, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 6.5, fig.height = 4.2}
+dr_r <- cast_causal_shift_raster(dr_std, current_r[[fit$env_vars]], verbose = FALSE)
+attr(dr_r, "cate_summary")
+
+plot(dr_std)
+plot(dr_std, raster = dr_r, basemap = "none", display_resolution = 50000)
+```
+
+## 5. Full regional pipelines and Shiny explorer
+
+For multi-scenario regional or national 1-km studies with nested spatial block
+CV, hold-out evaluation, parallel scenario execution, and publication
+cartography, use `cast_run()`, `cast_figures()`, `cast_workflow()`, or launch
+the interactive explorer `cast_app()`.

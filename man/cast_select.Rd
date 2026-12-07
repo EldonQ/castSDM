@@ -30,9 +30,9 @@ cast_select(
 \item \code{"collinear"} (default): ranks predictors by univariate binomial BIC
 (linear + quadratic terms, optionally placing \code{preference_order} first),
 drops zero-signal variables worse than the null BIC (\code{min_signal = TRUE}),
-prunes pairwise \verb{|r| > cor_threshold} in preference order, then prunes
-residual \code{VIF > vif_threshold} removing the lowest-preference collinear
-variable first (Dormann et al. 2013; Benito 2024).
+then sequentially admits predictors in preference order only when pairwise
+\verb{|r| <= cor_threshold} and cumulative \code{VIF <= vif_threshold} against
+already admitted variables (Dormann et al. 2013; Benito 2024).
 \item \code{"collinear_bic"}: runs \code{"collinear"} decorrelation first, followed by a
 forward pass of conditional binomial BIC in preference order for compact,
 low-concurvity models on high-dimensional predictor pools.
