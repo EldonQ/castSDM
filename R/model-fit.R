@@ -58,7 +58,7 @@
 #' - **MaxEnt**: [maxnet::maxnet()] with logistic output. The engine never
 #'   clamps predictions internally; clamping to the training range is a
 #'   package-level decision (see [cast_predict()] and
-#'   [cast_ensemble_raster()], argument `clamp`).
+#'   [cast_compare()], argument `clamp`).
 #' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with cubic regression
 #'   splines (`bs = "cr"`, automatic thin-plate fallback for tied covariates).
 #'

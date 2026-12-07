@@ -29,12 +29,9 @@ and the environmental predictors.}
 \item{env_data}{Optional \code{data.frame} of environmental values (same
 predictors) for per-site prediction and the ensemble table.}
 
-\item{env_raster}{Optional \code{terra::SpatRaster} of current conditions.
-When supplied (with \code{output_dir}), current and optional future
-projections are written as GeoTIFFs via \code{\link[=cast_project_raster]{cast_project_raster()}}.}
-
-\item{future_rasters}{Optional named list of future \code{SpatRaster}s; names
-become scenario labels. Requires \code{env_raster}.}
+\item{env_raster, future_rasters}{Deprecated legacy arguments; raster scenario
+projection is now handled by \code{\link[=cast_compare]{cast_compare()}} after \code{cast_run()}. Passing
+\code{env_raster} aborts with a clear pointer to \code{\link[=cast_compare]{cast_compare()}}.}
 
 \item{protocol}{A \code{\link[=cast_protocol]{cast_protocol()}} object.}
 
@@ -70,9 +67,8 @@ final selection, so fold-specific climate predictors are changed correctly.}
 \value{
 A \code{cast_result} object carrying \code{screen}, \code{fit} (training split),
 \code{cv}, \code{eval} (one-shot hold-out), \code{fit_full} (full-data refit),
-\code{predict}/\code{ensemble} (when \code{env_data} is supplied), \code{projection} (when
-\code{env_raster} is supplied), the effective \code{protocol} and the receipt
-log. Stage files live under \code{output_dir} when supplied.
+\code{predict}/\code{ensemble} (when \code{env_data} is supplied), \code{projection} (\code{NULL}),
+the effective \code{protocol} and the receipt log. Stage files live under \code{output_dir} when supplied.
 }
 \description{
 The single production workflow: spatial hold-out split, variable
@@ -103,5 +99,5 @@ restored afterwards.
 
 \seealso{
 \code{\link[=cast_protocol]{cast_protocol()}}, \code{\link[=cast_select]{cast_select()}}, \code{\link[=cast_cv]{cast_cv()}},
-\code{\link[=cast_evaluate]{cast_evaluate()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
+\code{\link[=cast_evaluate]{cast_evaluate()}}, \code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_causal_shift]{cast_causal_shift()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
 }

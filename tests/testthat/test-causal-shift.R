@@ -187,3 +187,77 @@ test_that("cast_causal_shift handles GAM engine, continuous outcomes, cate=FALSE
   expect_error(cast_causal_shift(df, shift = c(missing_var = 0.5), response = "y"))
   expect_error(cast_causal_shift(df, shift = c(x1 = 0), response = "y"))
 })
+
+test_that("spatial Moran's I diagnostic detects residual spatial correlation vs i.i.d. noise", {
+  skip_if_not_installed("ranger")
+  skip_if_not_installed("mgcv")
+
+  set.seed(123)
+  gx <- rep(1:20, each = 20)
+  gy <- rep(1:20, times = 20)
+  n <- length(gx)
+  x <- as.numeric(scale(sin(gx / 3) + cos(gy / 3))) + stats::rnorm(n, sd = 0.6)
+  z <- stats::rnorm(n)
+
+  # Unmeasured spatial block modifier (blk_eff * x) leaves residual CATE heterogeneity
+  # spatially clustered after regressing phi on (x, z), yielding strong positive Moran's I.
+  blk <- (gx %/% 5L) * 10L + (gy %/% 5L)
+  blk_eff <- stats::rnorm(length(unique(blk)), sd = 1.8)[match(blk, sort(unique(blk)))]
+  y_sp <- 0.5 * x - 0.3 * x^2 + 0.4 * z + blk_eff * x + stats::rnorm(n, sd = 0.3)
+  df_sp <- data.frame(lon = gx, lat = gy, y = y_sp, x = x, z = z)
+  dr_sp <- cast_causal_shift(df_sp, shift = c(x = 0.5), covariates = c("x", "z"),
+    response = "y", clusters = blk, ntree = 60L, seed = 1L, verbose = FALSE)
+  expect_true(is.list(dr_sp$spatial_diagnostics))
+  expect_gt(dr_sp$spatial_diagnostics$moran_i_resid, 0.15)
+  expect_lt(dr_sp$spatial_diagnostics$moran_p_resid, 0.05)
+
+  # Pure i.i.d. smooth DGP on identical coordinates should have near-zero residual Moran's I
+  y_iid <- 0.5 * x - 0.3 * x^2 + 0.4 * z + stats::rnorm(n, sd = 0.5)
+  df_iid <- data.frame(lon = gx, lat = gy, y = y_iid, x = x, z = z)
+  dr_iid <- cast_causal_shift(df_iid, shift = c(x = 0.5), covariates = c("x", "z"),
+    response = "y", clusters = blk, ntree = 60L, seed = 1L, verbose = FALSE)
+  expect_lt(abs(dr_iid$spatial_diagnostics$moran_i_resid), 0.15)
+})
+
+test_that("cluster-adjusted kappa CIs improve empirical coverage under spatial autocorrelation", {
+  skip_if_not_installed("ranger")
+
+  n_rep <- 20L
+  n <- 360L
+  gx <- rep(1:18, each = 20)
+  gy <- rep(1:18, length.out = n)
+  blk <- (gx %/% 3L) * 10L + (gy %/% 3L)
+  u_blk <- sort(unique(blk))
+  cl_id <- match(blk, u_blk)
+  n_blk <- length(u_blk)
+
+  # Known linear outcome: true ATE for +0.5 shift on X is 0.5 * 0.6 = 0.30
+  cov_cluster <- logical(n_rep)
+  cov_iid <- logical(n_rep)
+  kappas <- numeric(n_rep)
+  true_ate <- 0.30
+
+  for (r in seq_len(n_rep)) {
+    set.seed(500L + r)
+    re_x <- stats::rnorm(n_blk, sd = 0.8)[cl_id]
+    re_y <- stats::rnorm(n_blk, sd = 1.1)[cl_id]
+    w <- stats::rnorm(n)
+    x <- 0.5 * w + re_x + stats::rnorm(n, sd = 0.5)
+    y <- 0.6 * x + 0.4 * w + re_y + stats::rnorm(n, sd = 0.4)
+    df <- data.frame(lon = gx, lat = gy, y = y, x = x, w = w)
+    dr <- cast_causal_shift(
+      df, shift = c(x = 0.5), covariates = c("x", "w"),
+      clusters = blk, response = "y", cate = FALSE, ntree = 60L,
+      seed = 500L + r, verbose = FALSE
+    )
+    kappas[r] <- dr$cluster_inflation
+    cov_cluster[r] <- (dr$ci_low <= true_ate && dr$ci_high >= true_ate)
+    iid_lo <- dr$ate - 1.96 * dr$se_iid
+    iid_hi <- dr$ate + 1.96 * dr$se_iid
+    cov_iid[r] <- (iid_lo <= true_ate && iid_hi >= true_ate)
+  }
+
+  expect_gt(mean(kappas), 1.25)
+  expect_gte(mean(cov_cluster), mean(cov_iid))
+  expect_gt(mean(cov_cluster), 0.70)
+})

@@ -249,7 +249,7 @@ predict_single_model <- function(mdl_info, X_raw, clamp = FALSE,
   # Ranger stores one terminal-node index per tree and row. Bound that
   # workspace and input copies without dropping rows or changing the forest.
   bytes_per_row <- 8 * (model$num.trees + 2L * ncol(newdata))
-  chunk_mb <- getOption("castSDM.rf_chunk_mb", 512)
+  chunk_mb <- getOption("castSDM.rf_chunk_mb", 128)
   rows_per_call <- max(1L, floor(chunk_mb * 1024^2 / bytes_per_row))
   n <- nrow(newdata)
   if (n <= rows_per_call) return(predict(newdata))

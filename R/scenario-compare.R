@@ -266,17 +266,23 @@
       m
     })
     parallel::clusterCall(cluster, initialize, list(fit = worker_fit, blocks = blocks,
-      weights = weights, clamp = clamp, gam_current = gam_current, threads = threads))
+      weights = weights, clamp = clamp, gam_current = gam_current, threads = threads,
+      rf_chunk_mb = max(48L, min(128L, as.integer(floor(256 / length(cluster)))))))
     cleanup <- function() {
       env <- utils::getFromNamespace(".cast_worker_env", "castSDM")
       if (exists("baseline_state", envir = env, inherits = FALSE)) rm(list = "baseline_state", envir = env)
+      gc(FALSE)
       NULL
     }
     environment(cleanup) <- baseenv()
     on.exit(parallel::clusterCall(cluster, cleanup), add = TRUE)
     task <- function(job) {
       state <- utils::getFromNamespace(".cast_worker_env", "castSDM")$baseline_state
-      options(castSDM.predict_threads = state$threads)
+      old <- options(
+        castSDM.predict_threads = state$threads,
+        castSDM.rf_chunk_mb = state$rf_chunk_mb %||% 128L
+      )
+      on.exit(options(old), add = TRUE)
       saved <- utils::getFromNamespace(".cast_compare_current_block", "castSDM")(
         state$blocks, job$row, job$count)
       utils::getFromNamespace(".cast_compare_baseline_block", "castSDM")(
@@ -395,7 +401,6 @@
   cuts <- .cast_threshold_accumulator(unique(c(threshold, thresholds)), length(faces))
   sign_acc <- .cast_sign_accumulator(length(weights), components)
   pos_params <- .cast_positivity_params(fit$scaling$reference)
-  cred_acc <- .cast_credibility_accumulator()
   scope_names <- c("current_all", "static_background", "changing_current", "changing_future", "changing_both", "paired_all")
   scope_counts <- range_counts <- stats::setNames(numeric(6), scope_names)
   if (!length(changing)) { scope_counts[3:5] <- NA_real_; range_counts[3:5] <- NA_real_ }
@@ -495,12 +500,9 @@
         pos_ok <- timed("support_diagnostics",
           pos_cur & .cast_positivity_inside(pos_params, bb))
         if (!is.null(p$support) && !all(is.na(p$support))) pos_ok <- pos_ok & !is.na(p$support) & p$support
-        tier <- .cast_effect_tier(p$effects[, joint_col], p$sd[, joint_col], pos_ok,
-          p$sign$agreement[, joint_col], p$sign$conflict[, joint_col])
-        .cast_credibility_accumulate(cred_acc, tier)
         z[positions[keep], ] <- cbind(p$faces, p$effects, p$sd, as.numeric(p$support),
           if (is.null(cs)) rep(NA_real_, sum(keep)) else as.numeric(cs),
-          as.numeric(pos_ok), tier,
+          as.numeric(pos_ok),
           p$sign$agreement[, joint_col], p$sign$conflict[, joint_col], p$model_layers)
       }
     }
@@ -535,16 +537,40 @@
     binary_common_support = if (!is.null(threshold) && !is.null(common_support))
       .cast_factorial_binary(common_acc$binary, common_acc$n_binary),
     agreement = .cast_sign_summary(sign_acc, !is.null(bounds), !is.null(common_support)),
-    credibility = .cast_credibility_summary(cred_acc),
     threshold_sensitivity = .cast_threshold_summary(cuts, !is.null(bounds), !is.null(common_support)),
     timings = data.frame(phase = names(seconds), elapsed_s = as.numeric(seconds)),
     data = if (!plan$raster) as.data.frame(data), artifact = if (plan$raster) basename(filename),
     raster_verified = plan$raster)
 }
 
+.cast_cap_workers_for_memory <- function(budget, p, n_models, verbose = TRUE) {
+  if (budget$workers <= 1L || !identical(.Platform$OS.type, "windows")) return(budget)
+  free_kb <- tryCatch({
+    out <- system2("powershell", c("-NoProfile", "-Command",
+      "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory"), stdout = TRUE, stderr = FALSE)
+    suppressWarnings(as.numeric(trimws(out[nzchar(trimws(out))][1L])))
+  }, error = function(e) NA_real_)
+  if (!is.finite(free_kb) || free_kb <= 0) return(budget)
+  free_mb <- free_kb / 1024
+  need_mb <- max(4096, 1536 + 256 * max(1L, as.integer(p)) + 512 * max(1L, as.integer(n_models)))
+  max_safe <- max(1L, as.integer(floor((free_mb * 0.6) / need_mb)))
+  if (budget$workers > max_safe) {
+    if (verbose) cli::cli_inform(
+      "Capping scenario workers from {budget$workers} to {max_safe} based on {round(free_mb)} MB free commit RAM to prevent std::bad_alloc."
+    )
+    budget$workers <- max_safe
+    budget$threads <- max(1L, as.integer(budget$cores / budget$workers))
+    budget$worker_memory_mb <- budget$memory_mb / budget$workers
+  }
+  budget
+}
+
 .cast_compare_task <- function(job) {
   start <- Sys.time()
-  old <- options(castSDM.predict_threads = job$threads)
+  old <- options(
+    castSDM.predict_threads = job$threads,
+    castSDM.rf_chunk_mb = job$rf_chunk_mb %||% getOption("castSDM.rf_chunk_mb", 256)
+  )
   on.exit(options(old), add = TRUE)
   plan <- job$plan
   if (plan$raster) {
@@ -564,6 +590,7 @@
     job$range_support, job$current_positivity)
   .cast_cache_write(value, job$receipt, job$key, if (plan$raster) job$file else character())
   .cast_compare_progress(job$progress, job$scenario, "completed")
+  if (plan$raster) gc(FALSE)
   list(value = value, elapsed = as.numeric(difftime(Sys.time(), start, units = "secs")),
     started = format(start, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     finished = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
@@ -684,7 +711,8 @@
 #' @param output_dir Optional result directory; required for persistent rasters.
 #'   A temporary directory is used when omitted for raster inputs.
 #' @param resources Optional named list: total `cores` (default 1), `workers`
-#'   (default up to 4), total `memory_mb` (default 1024), and existing `scratch_dir`.
+#'   (default 1, single process with full OpenMP threads; set `workers > 1` only when
+#'   ample free RAM is available), total `memory_mb` (default 1024), and existing `scratch_dir`.
 #'   The budget determines blocks and learner threads. Scientific definitions
 #'   and cache keys do not depend on worker counts or output paths.
 #'   Local workers start without user/site startup profiles, use the caller's
@@ -740,6 +768,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     budget$threads <- budget$cores
     budget$worker_memory_mb <- budget$memory_mb
   }
+  budget <- .cast_cap_workers_for_memory(budget, length(fit$env_vars), length(weights %||% fit$models), verbose = verbose)
   old <- options(castSDM.predict_threads = budget$threads, castSDM.compare_threads = budget$cores)
   on.exit(options(old), add = TRUE)
   plan <- .cast_compare_inputs(fit, current, future, groups, mask)
@@ -779,7 +808,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     lock <- .cast_lock(file.path(output_dir, ".comparison.lock"))
     on.exit(filelock::unlock(lock), add = TRUE)
   }
-  block_size <- max(1L, as.integer(min(1000000L, budget$worker_memory_mb*1e6/
+  block_size <- max(1L, as.integer(min(200000L, budget$worker_memory_mb*1e6/
     (8 * (4*length(plan$vars) + 16*length(weights) + 32) * 4))))
   if (!length(unlist(plan$groups))) cli::cli_inform("No fitted predictor changes in these scenarios: paired predictions will be identical. This is model non-response, not evidence of no ecological effect.")
   if (verbose) cli::cli_inform("Compare {length(plan$future)} future{?s}; groups {.val {names(groups)}}; {length(weights)} active models; {length(plan$static)} static predictors; {domain} domain.")
@@ -884,7 +913,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
       if (needs_common) common_key, gam_current$key, plan$groups, weights, threshold, support_probs, clamp, domain,
       .cast_code_identity(.cast_compare_one), .cast_code_identity(.cast_compare_block),
       .cast_code_identity(.cast_compare_support), .cast_code_identity(.cast_factorial_accumulate),
-      .cast_code_identity(.cast_positivity_params), .cast_code_identity(.cast_effect_tier)))
+      .cast_code_identity(.cast_positivity_params)))
     receipt <- if (!is.null(raster_dir)) file.path(raster_dir, paste0(scenario, ".rds"))
     file <- if (plan$raster) file.path(raster_dir, paste0(scenario, ".tif"))
     cached <- if (resume) .cast_scenario_resume(receipt, key, file,
@@ -936,7 +965,11 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
   if (length(jobs)) {
     active_workers <- min(budget$workers, length(jobs))
     threads <- max(1L, budget$cores %/% active_workers)
-    for (scenario in names(jobs)) jobs[[scenario]]$threads <- threads
+    rf_chunk_mb <- max(48L, min(128L, as.integer(floor(256 / active_workers))))
+    for (scenario in names(jobs)) {
+      jobs[[scenario]]$threads <- threads
+      jobs[[scenario]]$rf_chunk_mb <- rf_chunk_mb
+    }
     if (verbose) cli::cli_inform("Scenario prediction budget: {active_workers} active worker{?s}, up to {threads} threads per worker.")
   }
   if (verbose && length(jobs) && !is.null(output_dir))
@@ -1006,7 +1039,6 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
     binary_supported = combine("binary_supported"),
     summary_common_support = combine("summary_common_support"),
     binary_common_support = combine("binary_common_support"), agreement = combine("agreement"),
-    credibility = combine("credibility"),
     threshold_sensitivity = combine("threshold_sensitivity"),
     timings = combine("timings"), support_scope = combine("support_scope"),
     scenario_status = scenario_status,
@@ -1037,7 +1069,7 @@ cast_compare <- function(fit, current, future, groups, cv = NULL, weights = NULL
   if (!is.null(output_dir)) {
     tables <- file.path(output_dir, "tables"); dir.create(tables, showWarnings = FALSE)
     for (field in c("summary", "model_summary", "binary", "binary_supported", "summary_common_support",
-        "binary_common_support", "agreement", "credibility", "threshold_sensitivity", "timings", "runtime", "events", "contract", "support_scope", "scenario_status")) {
+        "binary_common_support", "agreement", "threshold_sensitivity", "timings", "runtime", "events", "contract", "support_scope", "scenario_status")) {
       path <- file.path(tables, paste0(field, ".csv"))
       if (!is.null(result[[field]])) utils::write.csv(result[[field]], path, row.names = FALSE) else
         if (file.exists(path)) unlink(path)
@@ -1121,8 +1153,8 @@ plot.cast_comparison <- function(x, scenario = names(x$results)[1L],
     plots <- lapply(layers, function(layer) {
       surface <- layer %in% c("current", "joint", "climate", "lulc")
       effect <- layer %in% .cast_factorial_names()
-      discrete <- layer %in% c("support", "common_support", "positivity", "effect_tier", "sign_conflict_joint")
-      cast_plot_effect_map(y$raster_file, layer, gsub("_", " ", layer),
+      discrete <- layer %in% c("support", "common_support", "positivity", "sign_conflict_joint")
+      .cast_plot_raster_layer(y$raster_file, layer, gsub("_", " ", layer),
         if (surface) "Suitability" else gsub("_", " ", layer), signed = effect,
         limits = if (surface || discrete || layer == "sign_agreement_joint") c(0, 1) else
           if (effect) c(-effect_limit, effect_limit) else NULL,

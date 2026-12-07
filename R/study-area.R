@@ -37,7 +37,7 @@
 #' role of the accessible area in ecological niche modeling and species
 #' distribution modeling. *Ecological Modelling*, 222(11), 1810-1819.
 #'
-#' @seealso [cast_background()], [cast_ensemble_raster()]
+#' @seealso [cast_background()], [cast_compare()]
 #'
 #' @export
 cast_study_area <- function(occurrences,

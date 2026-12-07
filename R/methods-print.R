@@ -21,16 +21,6 @@ print.cast_select <- function(x, ...) {
 }
 
 #' @export
-print.cast_importance <- function(x, ...) {
-  eff <- x$effects
-  cli::cli_h1("castSDM Saved Selection Description")
-  cli::cli_text("Measure: {x$metric %||% 'selection status'}; retained: {sum(eff$selected)} / {nrow(eff)}")
-  print(utils::head(eff, 10L), row.names = FALSE)
-  cli::cli_text("Descriptive fitted-screen signal is not causal importance.")
-  invisible(x)
-}
-
-#' @export
 print.cast_fit <- function(x, ...) {
   model_names <- names(x$models)
   cli::cli_h1("castSDM Model Fit")
@@ -139,24 +129,6 @@ print.cast_ensemble_importance <- function(x, ...) {
     "Correlation: {x$metric} (importance = 1 - cor)"
   ))
   print(x$importance, row.names = FALSE)
-  invisible(x)
-}
-
-#' @export
-print.cast_project <- function(x, ...) {
-  n_scenarios <- length(x$future)
-  cli::cli_h1("castSDM Future Projection")
-  cli::cli_ul(c(
-    "Scenarios: {n_scenarios} ({.val {names(x$future)}})",
-    "Current range cells: {sum(x$current$predictions$binary_ensemble == 1, na.rm = TRUE)}"
-  ))
-  if (!is.null(x$stats) && nrow(x$stats) > 0) {
-    cli::cli_h2("Range change summary")
-    for (i in seq_len(nrow(x$stats))) {
-      s <- x$stats[i, ]
-      cli::cli_li("{s$scenario}: gain={s$n_gain} loss={s$n_loss} stable={s$n_stable_present} shift={round(s$centroid_shift_km, 1)}km")
-    }
-  }
   invisible(x)
 }
 

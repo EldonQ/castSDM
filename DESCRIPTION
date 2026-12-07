@@ -1,7 +1,7 @@
 Package: castSDM
 Type: Package
 Title: Debiased Causal Shift Effects for Species Distribution Models
-Version: 0.61.0
+Version: 0.62.0
 Authors@R: c(
     person(
             "Liqiang", "Q",

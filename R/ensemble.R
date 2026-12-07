@@ -88,7 +88,7 @@
 #' function falls back to a weighted mean of the per-model thresholds and
 #' warns that this is only an approximation.
 #'
-#' @seealso [cast_cv()], [cast_predict()], [cast_project()]
+#' @seealso [cast_cv()], [cast_predict()], [cast_compare()]
 #'
 #' @export
 cast_ensemble <- function(fit, cv, new_data,
@@ -128,7 +128,7 @@ cast_ensemble <- function(fit, cv, new_data,
   # ---- Combine into ensemble HSS + cross-model uncertainty --------------
   # Only models with positive weight AND finite predictions take part, in
   # both the weighted mean (renormalised) and the cross-model SD; the
-  # raster path (cast_ensemble_raster) uses the same convention.
+  # scenario raster path (cast_compare) uses the same convention.
   hss_cols <- paste0("HSS_", mdl_names)
   include <- rep(TRUE, length(mdl_names))
   for (i in seq_along(mdl_names)) {
@@ -156,7 +156,7 @@ cast_ensemble <- function(fit, cv, new_data,
       ))
     }
     # Zero-weight models neither average in nor count towards the
-    # cross-model SD (same convention as cast_ensemble_raster()).
+    # cross-model SD (same convention as cast_compare()).
     if (weights[mdl_names[i]] <= 0) include[i] <- FALSE
   }
   if (!any(include)) {
@@ -567,7 +567,7 @@ cast_ensemble <- function(fit, cv, new_data,
 #'     group, `hss_<group>`, `hss_sd_<group>` and `binary_<group>` columns.}
 #' }
 #'
-#' @seealso [cast_ensemble()], [cast_ensemble_raster()]
+#' @seealso [cast_ensemble()], [cast_compare()]
 #'
 #' @examples
 #' \dontrun{

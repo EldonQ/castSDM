@@ -1,25 +1,17 @@
-test_that("shift interfaces require explicit changes and reuse paired predictions", {
+test_that("shift interfaces require explicit changes and align with causal shift inputs", {
   x <- real_case(); fit <- real_fit()
   current <- x$data[x$partition == "holdout", x$variables]
   future <- x$future[x$partition == "holdout", ]
   bounds <- castSDM:::.cast_support_bounds(fit$scaling$reference, c(.01, .99))
-  # Select an existing pair supported in both backgrounds. Its actual bio08
-  # change supplies the explicit shift; no environmental value is invented.
   supported <- castSDM:::.cast_attribution_inside(current, bounds) &
     castSDM:::.cast_attribution_inside(future, bounds) & current$bio08 != future$bio08
   i <- which(supported)[1L]
   expect_true(is.finite(i))
   a <- current[i, , drop = FALSE]; b <- a; b$bio08 <- future$bio08[i]
-  shift <- future$bio08[i]-current$bio08[i]
-  expect_error(cast_effect_table(fit, a, drivers = "bio08", verbose = FALSE), "explicit")
-  expect_error(cast_effect_table(fit, a, drivers = c("bio02", "bio08"),
-    shift = shift, verbose = FALSE), "named shifts")
   for (clamp in c(FALSE, TRUE)) {
-    table <- cast_effect_table(fit, a, drivers = "bio08", shift = shift,
-      clamp = clamp, verbose = FALSE)
     paired <- cast_attribution(fit, a, b, drivers = "bio08", clamp = clamp, verbose = FALSE)
-    expect_equal(table$mean_signed_dHSS, paired$data$total_change, tolerance = 1e-12)
-    expect_equal(table$n_supported, 1)
+    expect_equal(paired$data$total_change, paired$data$future - paired$data$current, tolerance = 1e-12)
+    expect_equal(paired$data$support_total, 1)
   }
 })
 

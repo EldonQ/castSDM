@@ -23,7 +23,9 @@ cast_figures(
   verbose = TRUE,
   formats = c("png", "pdf"),
   response_method = c("ale", "pdp"),
-  prepare_only = FALSE
+  prepare_only = FALSE,
+  causal_shift = NULL,
+  causal_raster = NULL
 )
 }
 \arguments{
@@ -85,6 +87,13 @@ reuse the same layout; no duplicate diagnostic calculations are needed.}
 \item{prepare_only}{Prepare verified numerical products and source tables
 without exporting figures. Follow with \code{render_only = TRUE} to separate
 environmental response computation from visual rendering.}
+
+\item{causal_shift}{Optional \code{cast_causal_shift} from \code{\link[=cast_causal_shift]{cast_causal_shift()}}.
+When supplied, registers \verb{05_dr_shift_curve} and (with \code{causal_raster})
+\verb{06_dr_shift_map} in the core figure collection.}
+
+\item{causal_raster}{Optional \code{SpatRaster} (or GeoTIFF path) from
+\code{\link[=cast_causal_shift_raster]{cast_causal_shift_raster()}} containing \code{cate} and \code{cate_sig} bands.}
 }
 \value{
 A \code{cast_figures} list with \code{status}, \code{requested}, \code{tables}, \code{data_file}, output

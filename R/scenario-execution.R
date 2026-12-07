@@ -19,7 +19,7 @@
       length(setdiff(names(resources), allowed)))
     cli::cli_abort("resources must be a named list of cores, workers, memory_mb and scratch_dir.")
   cores <- .cast_check_scalar(resources$cores %||% 1L, "resources$cores", lower = 1, integer = TRUE)
-  workers <- .cast_check_scalar(resources$workers %||% min(cores, 4L), "resources$workers", lower = 1, integer = TRUE)
+  workers <- .cast_check_scalar(resources$workers %||% 1L, "resources$workers", lower = 1, integer = TRUE)
   if (workers > cores) cli::cli_abort("resources$workers cannot exceed resources$cores.")
   memory <- .cast_check_scalar(resources$memory_mb %||% 1024, "resources$memory_mb", lower = 32)
   scratch <- resources$scratch_dir %||% tempdir()

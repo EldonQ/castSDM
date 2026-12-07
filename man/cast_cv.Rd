@@ -137,9 +137,7 @@ pooled training-side DI values (the published rule); the held-out DI
 (\code{di_oof}) and the share of held-out rows above the threshold
 (\code{share_outside_oof}) are validation evidence. The calibration is
 model-independent (uniform predictor weights). The result is stored in
-the \code{aoa} component of the returned object and is consumed by
-\code{\link[=cast_predict]{cast_predict()}} (\code{aoa = TRUE}) and
-\code{\link[=cast_ensemble_raster]{cast_ensemble_raster()}} (\code{aoa_cv = TRUE}). Requires \pkg{FNN}.}
+and is consumed by \code{\link[=cast_predict]{cast_predict()}} (\code{aoa = TRUE}). Requires \pkg{FNN}.}
 
 \item{parallel}{Run folds with \code{future.apply}; requires the user to set a
 \code{\link[future:plan]{future::plan()}} first (a warning is issued when none is set).}

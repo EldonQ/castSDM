@@ -27,26 +27,38 @@ test_that("actual raster and table contrasts agree and resume without recomputat
     expect_equal(projected$joint_change[valid], tabular$data$total_change, tolerance = 2^(-22))
     expect_equal(tabular$data$total_change, tabular$data$future-tabular$data$current,
       tolerance = 1e-12)
-    expect_true(all(c("positivity", "effect_tier") %in% names(projected)))
+    expect_true("positivity" %in% names(projected))
+    expect_false("effect_tier" %in% names(projected))
     expect_true(all(projected$positivity[valid] %in% c(0, 1)))
-    expect_true(all(projected$effect_tier[valid] %in% c(-1, 0, 1, 2)))
-    expect_true(is.data.frame(raster$credibility) && nrow(raster$credibility) == 1L)
-    expect_equal(raster$credibility$n_valid, sum(valid))
   }
 })
 
-test_that("cast_effect_map writes positivity, sd, and 3-tier effect_tier layers", {
-  fit <- real_fit(); grids <- real_grids(); x <- real_case()
-  drv <- x$variables[1L]
-  ef <- cast_effect_map(fit, grids$current, drivers = drv, shift = 0.5, shift_type = "sd",
-    verbose = FALSE)
-  expect_true(all(paste0(c("dHSS_", "absdHSS_", "support_", "sd_", "positivity_", "effect_tier_"), drv) %in%
-    names(ef)))
-  cred <- attr(ef, "credibility")
-  expect_true(is.data.frame(cred) && nrow(cred) == 1L && identical(cred$driver, drv))
-  vals <- terra::values(ef[[paste0("effect_tier_", drv)]], mat = FALSE)
-  vals <- vals[is.finite(vals)]
-  expect_true(all(vals %in% c(-1, 0, 1, 2)))
+test_that("single-worker resource default holds and core cast_figures exports DR-Shift cleanly", {
+  expect_identical(castSDM:::.cast_resources(list(cores = 8))$workers, 1L)
+  expect_identical(castSDM:::.cast_resources(list(cores = 8))$threads, 8L)
+
+  x <- real_case()
+  at <- x$partition == "train"
+  train_df <- x$data[at, c("lon", "lat", "presence", x$variables)]
+  grids <- real_grids()
+  fit <- real_fit()
+  w <- setNames(rep(1 / length(fit$models), length(fit$models)), names(fit$models))
+  cmp <- cast_compare(fit, grids$current, list(actual = grids$future),
+    groups = list(climate = x$variables), weights = w,
+    output_dir = tempfile("core_fig_cmp_"), verbose = FALSE)
+  res <- structure(list(fit = fit, fit_full = fit, cv = NULL,
+    protocol = list(clamp = FALSE)), class = "cast_result")
+  dr <- cast_causal_shift(train_df, shift = x$future[at, x$variables, drop = FALSE],
+    folds = x$fold[at], ntree = 60L, seed = 42L, verbose = FALSE)
+  dr_r <- cast_causal_shift_raster(dr, grids$current[[dr$modifiers]], verbose = FALSE)
+  fig_dir <- tempfile("core_figs_")
+  figs <- cast_figures(res, cmp, output_dir = fig_dir, basemap = "none",
+    include = "core", formats = "png", dpi = 72L,
+    causal_shift = dr, causal_raster = dr_r, verbose = FALSE)
+  expect_false("03_environmental_driver" %in% figs$status$figure)
+  expect_true(all(c("02_habitat_change", "04_support_and_disagreement",
+    "05_dr_shift_curve", "06_dr_shift_map") %in% figs$status$figure))
+  expect_true(all(figs$status$status[figs$status$figure != "01_model_validation"] == "written_not_visually_checked"))
 })
 
 test_that("observed range is the default support policy and central tails remain explicit", {
@@ -64,19 +76,4 @@ test_that("observed range is the default support policy and central tails remain
     output_dir = tempfile("real_support_central_"), verbose = FALSE)
   expect_setequal(unique(central$support_scope$criterion),
     c("marginal_training_quantiles", "observed_training_range"))
-})
-
-test_that("tiled predictions use the same explicit raw clamp", {
-  fit <- real_fit(); grids <- real_grids()
-  data <- as.data.frame(terra::values(grids$future)); valid <- complete.cases(data)
-  for (clamp in c(FALSE, TRUE)) {
-    paths <- cast_predict_tiled(fit, grids$future, output_dir = tempfile("real_tiles_"),
-      tile_size = terra::nrow(grids$future), clamp = clamp, verbose = FALSE)
-    expected <- cast_predict(fit, data[valid, ], clamp = clamp, extrapolation = FALSE)$predictions
-    for (model in names(fit$models)) expect_equal(
-      terra::values(terra::rast(paths$rasters[[model]]), mat = FALSE)[valid],
-      # Tiled exports explicitly use IEEE float32; kernels are checked to
-      # double precision above. This bound is the float32 machine epsilon.
-      expected[[paste0("HSS_", model)]], tolerance = 2^(-23))
-  }
 })

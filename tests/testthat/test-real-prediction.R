@@ -37,8 +37,6 @@ test_that("ordinary, accelerated, tabular and scenario predictions share one cla
     context <- castSDM:::.cast_prediction_context(fit, weights, current, future, clamp)
     scenario <- context$predict(x$variables)
     public <- cast_predict(fit, future, clamp = clamp, extrapolation = FALSE)$predictions
-    matrix <- castSDM:::.cast_predict_matrix(fit, future, names(weights), clamp = clamp)
-    expect_equal(unname(matrix), unname(scenario), tolerance = 1e-12)
     for (model in names(weights)) {
       ordinary <- castSDM:::predict_single_model(fit$models[[model]], future,
         clamp = clamp, reference = ref)

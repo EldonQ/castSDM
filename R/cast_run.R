@@ -44,11 +44,9 @@
 #'   and the environmental predictors.
 #' @param env_data Optional `data.frame` of environmental values (same
 #'   predictors) for per-site prediction and the ensemble table.
-#' @param env_raster Optional `terra::SpatRaster` of current conditions.
-#'   When supplied (with `output_dir`), current and optional future
-#'   projections are written as GeoTIFFs via [cast_project_raster()].
-#' @param future_rasters Optional named list of future `SpatRaster`s; names
-#'   become scenario labels. Requires `env_raster`.
+#' @param env_raster,future_rasters Deprecated legacy arguments; raster scenario
+#'   projection is now handled by [cast_compare()] after `cast_run()`. Passing
+#'   `env_raster` aborts with a clear pointer to [cast_compare()].
 #' @param protocol A [cast_protocol()] object.
 #' @param select_var_id,select_category Data-aligned selection metadata
 #'   passed to [cast_select()] (e.g. variable-level identities and
@@ -69,15 +67,14 @@
 #'
 #' @return A `cast_result` object carrying `screen`, `fit` (training split),
 #'   `cv`, `eval` (one-shot hold-out), `fit_full` (full-data refit),
-#'   `predict`/`ensemble` (when `env_data` is supplied), `projection` (when
-#'   `env_raster` is supplied), the effective `protocol` and the receipt
-#'   log. Stage files live under `output_dir` when supplied.
+#'   `predict`/`ensemble` (when `env_data` is supplied), `projection` (`NULL`),
+#'   the effective `protocol` and the receipt log. Stage files live under `output_dir` when supplied.
 #' @param response_data Optional fixed hold-out scenario data as in [cast_cv()].
 #'   Its current predictors must exactly match the prepared hold-out in row
 #'   order. Future values must cover every eligible candidate, not just the
 #'   final selection, so fold-specific climate predictors are changed correctly.
 #' @seealso [cast_protocol()], [cast_select()], [cast_cv()],
-#'   [cast_evaluate()], [cast_report_odmap()]
+#'   [cast_evaluate()], [cast_compare()], [cast_causal_shift()], [cast_report_odmap()]
 #' @export
 cast_run <- function(species_data,
                      env_data = NULL,
@@ -98,14 +95,11 @@ cast_run <- function(species_data,
       "{.arg species_data} must be a data.frame, not {.obj_type_friendly {species_data}}."
     )
   }
-  if (is.null(env_data) && is.null(env_raster)) {
-    cli::cli_inform("{.arg env_data}/{.arg env_raster} not supplied: this cast_run stage returns training/validation results; a separate cast_compare call can project scenarios.")
+  if (!is.null(env_raster) || !is.null(future_rasters)) {
+    cli::cli_abort("Raster scenario projection is handled by cast_compare(); run cast_run() for training/validation and pass the result to cast_compare().")
   }
-  if (!is.null(future_rasters) && is.null(env_raster)) {
-    cli::cli_abort("{.arg future_rasters} requires {.arg env_raster}.")
-  }
-  if (!is.null(env_raster) && is.null(output_dir)) {
-    cli::cli_abort("{.arg env_raster} projection writes GeoTIFFs; supply {.arg output_dir}.")
+  if (is.null(env_data)) {
+    cli::cli_inform("{.arg env_data} not supplied: this cast_run stage returns training/validation results; a separate cast_compare call can project scenarios.")
   }
   out <- .cast_run_dirs(output_dir)
   if (!is.null(output_dir)) {
@@ -428,55 +422,7 @@ cast_run <- function(species_data,
                         protocol$ensemble_min_metric_folds)),
       ensemble_result, tables = list(ensemble_summary = ens_summary))
   }
-  if (!is.null(env_raster)) {
-    if (verbose) cli::cli_h2("Project: current and future raster products")
-    stage_started <- Sys.time()
-    raster_dir <- file.path(output_dir, "rasters")
-    projection <- if (is.null(future_rasters)) {
-      current_er <- cast_ensemble_raster(
-        fit_full, cv, env_raster, output_dir = raster_dir,
-        prefix = "current",
-        method = protocol$ensemble_method,
-        min_score = protocol$ensemble_min_score,
-        decay = protocol$ensemble_decay,
-        fallback = protocol$ensemble_fallback,
-        min_metric_folds = protocol$ensemble_min_metric_folds,
-        clamp = protocol$clamp,
-        overwrite = TRUE, verbose = verbose
-      )
-      list(current = current_er, future = list(), stats = data.frame(),
-           output_dir = output_dir)
-    } else {
-      cast_project_raster(
-        fit_full, cv,
-        current_raster = env_raster, future_rasters = future_rasters,
-        output_dir = file.path(output_dir, "rasters"),
-        mask = NULL,
-        method = protocol$ensemble_method,
-        min_score = protocol$ensemble_min_score,
-        decay = protocol$ensemble_decay,
-        fallback = protocol$ensemble_fallback,
-        min_metric_folds = protocol$ensemble_min_metric_folds,
-        clamp = protocol$clamp,
-        overwrite = TRUE, verbose = verbose
-      )
-    }
-    raster_outputs <- unlist(lapply(
-      c(list(projection$current), projection$future),
-      function(x) unlist(x[grep("_path$", names(x))], use.names = FALSE)
-    ))
-    add_receipt("07_project",
-      .cast_digest(list(fit_full, cv$metrics, names(future_rasters),
-                        protocol$ensemble_method,
-                        protocol$ensemble_min_score, protocol$ensemble_decay,
-                        protocol$ensemble_fallback,
-                        protocol$ensemble_min_metric_folds, protocol$clamp)),
-      list(stats = projection$stats, output_dir = projection$output_dir),
-      tables = if (nrow(projection$stats)) {
-        list(projection_stats = projection$stats)
-      } else list(),
-      extra_files = raster_outputs)
-  }
+  projection <- NULL
 
   # ---- Result, report and manifest ----------------------------------------
   result <- new_cast_result(

@@ -196,8 +196,7 @@
 #' on the current environment and its contribution relative to holding that
 #' driver at its current values in the otherwise future environment.
 #'
-#' @param fit A [cast_fit] object. Use [cast_as_fit()] for models fitted by
-#'   other tools with an explicit prediction callback and training reference.
+#' @param fit A [cast_fit] object from [cast_fit()] or [cast_run()].
 #' @param current,future Aligned predictor data frames or `terra::SpatRaster`
 #'   stacks. Tables with `lon`/`lat` are matched by coordinates; otherwise rows
 #'   must already be paired. Rasters must have identical geometry and CRS.
@@ -222,7 +221,7 @@
 #'   `c(0.01, 0.99)`. Raw contrasts are retained and supported summaries are
 #'   reported separately; range flags do not establish ecological causality.
 #' @param clamp Logical. Clamp current and future predictors to the training
-#'   range before prediction, matching [cast_project_raster()]. Default
+#'   range before prediction, matching [cast_compare()]. Default
 #'   `FALSE` (raw scenario values). Use `TRUE` when attribution maps must share
 #'   the same extrapolation rule as projected HSS maps.
 #' @param block_size Maximum prediction rows per block. Default `50000`.
@@ -271,7 +270,7 @@
 #'   Built-in GAM/BAM predictions are independent of processing batch size.
 #'   Supported additive models reuse unchanged terms with regular prediction;
 #'   this is a computational identity, not a new effect estimator.
-#' @seealso [cast_effect_map()], [cast_project()], [plot.cast_attribution()]
+#' @seealso [cast_compare()], [cast_causal_shift()], [cast_explore()]
 #' @export
 cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
                              weights = NULL, models = NULL,

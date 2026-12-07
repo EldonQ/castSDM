@@ -845,3 +845,48 @@ cast_safe_ggsave <- function(filename, plot = ggplot2::last_plot(), ...) {
   }
   keep
 }
+
+.cast_align_future_env <- function(current_env, fut_env, scen) {
+  if (!is.data.frame(fut_env)) {
+    cli::cli_abort("Scenario {.val {scen}}: future grid must be a data.frame.")
+  }
+  if (nrow(fut_env) != nrow(current_env)) {
+    cli::cli_abort(c(
+      "Scenario {.val {scen}}: future grid must have one row per current-grid row.",
+      "x" = "Got {nrow(fut_env)} future rows vs {nrow(current_env)} current rows."
+    ))
+  }
+  has_ll <- all(c("lon", "lat") %in% names(current_env)) &&
+    all(c("lon", "lat") %in% names(fut_env))
+  if (has_ll && (!identical(fut_env$lon, current_env$lon) ||
+                 !identical(fut_env$lat, current_env$lat))) {
+    key_cur <- paste(current_env$lon, current_env$lat)
+    key_fut <- paste(fut_env$lon, fut_env$lat)
+    if (anyDuplicated(key_cur) || anyDuplicated(key_fut)) {
+      cli::cli_abort(c(
+        "Scenario {.val {scen}}: {.val lon}/{.val lat} pairs are not unique.",
+        i = "Coordinate matching is ambiguous on duplicated cells; supply unique grid coordinates."
+      ))
+    }
+    idx <- match(key_cur, key_fut)
+    if (any(is.na(idx))) {
+      cli::cli_abort(
+        "Scenario {.val {scen}}: future {.val lon}/{.val lat} rows cannot be matched to the current grid."
+      )
+    }
+    fut_env <- fut_env[idx, , drop = FALSE]
+    rownames(fut_env) <- NULL
+  }
+  fut_env
+}
+
+.haversine_km <- function(lat1, lon1, lat2, lon2) {
+  R <- 6371
+  to_rad <- pi / 180
+  dlat <- (lat2 - lat1) * to_rad
+  dlon <- (lon2 - lon1) * to_rad
+  a <- sin(dlat / 2)^2 +
+    cos(lat1 * to_rad) * cos(lat2 * to_rad) * sin(dlon / 2)^2
+  a <- pmax(0, pmin(1, a))
+  R * 2 * atan2(sqrt(a), sqrt(1 - a))
+}

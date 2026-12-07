@@ -24,28 +24,6 @@ new_cast_select <- function(selected, scores, method = NULL, diagnostics = list(
   )
 }
 
-#' Create a cast_importance Object
-#'
-#' @param effects A per-variable table of qualification, selection and
-#'   descriptive signal or selection frequency when available.
-#' @param metric Name of the descriptive quantity, default `"selection_status"`.
-#' @param diagnostics Named list carried over from the screen.
-#'
-#' @return A `cast_importance` object.
-#' @keywords internal
-#' @noRd
-new_cast_importance <- function(effects, metric = "selection_status",
-                                diagnostics = list()) {
-  structure(
-    list(
-      effects = effects,
-      metric = metric,
-      diagnostics = diagnostics
-    ),
-    class = "cast_importance"
-  )
-}
-
 #' Create a cast_fit Object
 #'
 #' @param models Named list of fitted model objects. Each engine entry may
@@ -213,8 +191,7 @@ new_cast_predict <- function(predictions, models) {
 #'   final prediction maps (or `NULL`).
 #' @param call The original function call.
 #' @param protocol The effective [cast_protocol()] object (or `NULL`).
-#' @param projection A `cast_project`/raster projection summary list, or
-#'   `NULL`.
+#' @param projection Optional projection summary list, or `NULL`.
 #' @param output_dir The artifact directory used by [cast_run()], or `NULL`.
 #' @param receipts The per-stage receipt log from [cast_run()], or `NULL`.
 #'
@@ -287,28 +264,5 @@ new_cast_ensemble <- function(predictions, weights, method,
       decay = decay
     ),
     class = "cast_ensemble"
-  )
-}
-
-#' Create a cast_project Object
-#'
-#' @param current A `cast_ensemble` object for the current climate.
-#' @param future A named list of `cast_ensemble` objects for future scenarios.
-#' @param changes A named list of `data.frame`s with columns `lon`, `lat`,
-#'   `change` (`"gain"`, `"loss"`, `"stable_present"`, `"stable_absent"`).
-#' @param stats A `data.frame` with summary statistics per scenario.
-#'
-#' @return A `cast_project` object.
-#' @keywords internal
-#' @noRd
-new_cast_project <- function(current, future, changes, stats) {
-  structure(
-    list(
-      current = current,
-      future = future,
-      changes = changes,
-      stats = stats
-    ),
-    class = "cast_project"
   )
 }

@@ -1,5 +1,4 @@
-# Multivariate positivity (training-envelope overlap) and 3-tier credible
-# counterfactual effect classification. Zero DAG syntax; O(N * p^2) BLAS speed.
+# Multivariate positivity (training-envelope overlap). Zero DAG syntax; O(N * p^2) BLAS speed.
 
 .cast_positivity_params <- function(reference, shrinkage = 0.01) {
   if (is.null(reference) || !is.data.frame(reference) && !is.matrix(reference)) {
@@ -51,65 +50,4 @@
   d <- sqrt(rowSums((Z %*% params$R_inv)^2))
   out[ok] <- is.finite(d) & d <= params$threshold
   out
-}
-
-# 3-tier credible counterfactual effect code:
-# -1 = Positivity / extrapolation caution (outside multivariate training support)
-#  0 = Uncertain / model-sensitive (inside support, but models conflict or |delta| <= SD)
-#  1 = High-confidence decrease (inside support, models agree, |delta| > SD, delta < 0)
-#  2 = High-confidence increase (inside support, models agree, |delta| > SD, delta > 0)
-.cast_effect_tier <- function(change, sd, positivity, sign_agreement, sign_conflict,
-                              eps = 1e-12) {
-  n <- length(change)
-  tier <- rep(NA_real_, n)
-  ok <- is.finite(change)
-  if (!any(ok)) return(tier)
-  pos <- !is.na(positivity) & as.logical(positivity)
-  tier[ok & !pos] <- -1
-  in_pos <- ok & pos
-  if (!any(in_pos)) return(tier)
-  agree <- (!is.finite(sign_conflict) | sign_conflict == 0) &
-    (!is.finite(sign_agreement) | sign_agreement >= 1 - 1e-12)
-  above_noise <- abs(change) > eps & (!is.finite(sd) | abs(change) > sd)
-  confident <- in_pos & agree & above_noise
-  tier[in_pos & !confident] <- 0
-  tier[confident & change < 0] <- 1
-  tier[confident & change > 0] <- 2
-  tier
-}
-
-.cast_credibility_accumulator <- function() {
-  e <- new.env(parent = emptyenv())
-  e$counts <- c(n_valid = 0, n_positivity_caution = 0, n_uncertain = 0,
-                n_confident_decrease = 0, n_confident_increase = 0)
-  e
-}
-
-.cast_credibility_accumulate <- function(e, tier) {
-  ok <- is.finite(tier)
-  if (!any(ok)) return(invisible(e))
-  t <- tier[ok]
-  e$counts <- e$counts + c(
-    length(t), sum(t == -1), sum(t == 0), sum(t == 1), sum(t == 2)
-  )
-  invisible(e)
-}
-
-.cast_credibility_summary <- function(e) {
-  c <- e$counts
-  n <- c[["n_valid"]]
-  div <- function(x) if (n > 0) x / n else NA_real_
-  data.frame(
-    n_valid = n,
-    n_positivity_caution = c[["n_positivity_caution"]],
-    n_uncertain = c[["n_uncertain"]],
-    n_confident_decrease = c[["n_confident_decrease"]],
-    n_confident_increase = c[["n_confident_increase"]],
-    share_positivity_caution = div(c[["n_positivity_caution"]]),
-    share_uncertain = div(c[["n_uncertain"]]),
-    share_confident_decrease = div(c[["n_confident_decrease"]]),
-    share_confident_increase = div(c[["n_confident_increase"]]),
-    share_confident_total = div(c[["n_confident_decrease"]] + c[["n_confident_increase"]]),
-    row.names = NULL
-  )
 }

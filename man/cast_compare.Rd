@@ -74,7 +74,8 @@ assessed on original inputs. Default \code{FALSE} unless inherited from a result
 A temporary directory is used when omitted for raster inputs.}
 
 \item{resources}{Optional named list: total \code{cores} (default 1), \code{workers}
-(default up to 4), total \code{memory_mb} (default 1024), and existing \code{scratch_dir}.
+(default 1, single process with full OpenMP threads; set \code{workers > 1} only when
+ample free RAM is available), total \code{memory_mb} (default 1024), and existing \code{scratch_dir}.
 The budget determines blocks and learner threads. Scientific definitions
 and cache keys do not depend on worker counts or output paths.
 Local workers start without user/site startup profiles, use the caller's

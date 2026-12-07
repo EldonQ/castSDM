@@ -34,8 +34,7 @@ cast_attribution(
 \method{print}{cast_attribution}(x, ...)
 }
 \arguments{
-\item{fit}{A \link{cast_fit} object. Use \code{\link[=cast_as_fit]{cast_as_fit()}} for models fitted by
-other tools with an explicit prediction callback and training reference.}
+\item{fit}{A \link{cast_fit} object from \code{\link[=cast_fit]{cast_fit()}} or \code{\link[=cast_run]{cast_run()}}.}
 
 \item{current, future}{Aligned predictor data frames or \code{terra::SpatRaster}
 stacks. Tables with \code{lon}/\code{lat} are matched by coordinates; otherwise rows
@@ -61,7 +60,7 @@ driver-only and retained-driver predictions.}
 reported separately; range flags do not establish ecological causality.}
 
 \item{clamp}{Logical. Clamp current and future predictors to the training
-range before prediction, matching \code{\link[=cast_project_raster]{cast_project_raster()}}. Default
+range before prediction, matching \code{\link[=cast_compare]{cast_compare()}}. Default
 \code{FALSE} (raw scenario values). Use \code{TRUE} when attribution maps must share
 the same extrapolation rule as projected HSS maps.}
 
@@ -141,5 +140,5 @@ Supported additive models reuse unchanged terms with regular prediction;
 this is a computational identity, not a new effect estimator.
 }
 \seealso{
-\code{\link[=cast_effect_map]{cast_effect_map()}}, \code{\link[=cast_project]{cast_project()}}, \code{\link[=plot.cast_attribution]{plot.cast_attribution()}}
+\code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_causal_shift]{cast_causal_shift()}}, \code{\link[=cast_explore]{cast_explore()}}
 }

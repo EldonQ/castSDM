@@ -82,9 +82,7 @@
 #'   (`di_oof`) and the share of held-out rows above the threshold
 #'   (`share_outside_oof`) are validation evidence. The calibration is
 #'   model-independent (uniform predictor weights). The result is stored in
-#'   the `aoa` component of the returned object and is consumed by
-#'   [cast_predict()] (`aoa = TRUE`) and
-#'   [cast_ensemble_raster()] (`aoa_cv = TRUE`). Requires \pkg{FNN}.
+#'   and is consumed by [cast_predict()] (`aoa = TRUE`). Requires \pkg{FNN}.
 #' @param parallel Run folds with `future.apply`; requires the user to set a
 #'   [future::plan()] first (a warning is issued when none is set).
 #' @param seed Random seed.
@@ -643,8 +641,7 @@ cast_cv <- function(data,
 
   # Fold-level selection frequency pooled over ALL repeats: the fraction of
   # fold runs in which each predictor was retained. The basis of the
-  # consensus selector (cast_consensus()) and of the spatial-stability
-  # diagnostic. The denominator is every fold run (k x n_repeat): an empty
+  # spatial-stability diagnostic. The denominator is every fold run (k x n_repeat): an empty
   # (or failed) fold contributes zero rather than silently shrinking the
   # denominator and inflating frequency.
   selections_all <- do.call(c, lapply(reps, `[[`, "selections"))

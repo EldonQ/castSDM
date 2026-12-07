@@ -111,7 +111,7 @@
   shared_layers <- intersect(grep("^current($|_)|^common_support$", names(stack), value = TRUE),
     if (!is.null(shared)) names(terra::rast(shared$path)) else names(stack))
   if (!is.null(shared)) stack <- stack[[setdiff(names(stack), shared_layers)]]
-  discrete <- grepl("^support|common_support|^positivity$|^effect_tier$|^range_class|^novel_|^sign_|^context_direction_", names(stack))
+  discrete <- grepl("^support|common_support|^positivity$|^range_class|^novel_|^sign_|^context_direction_", names(stack))
   # The saved model rasters are never resampled or overwritten. These files
   # are a declared display-only grid, shared by the PNG/PDF panels.
   support <- grepl("^support|^common_support|^positivity$|^novel_", names(stack))
@@ -234,7 +234,7 @@
   provenance <- comparison$provenance
   provenance$session <- NULL
   if (is.null(response_variables)) response_variables <- fit$env_vars
-  base_key <- .cast_digest(list(schema = "cast_figure_data/8", .cast_fit_identity(fit), provenance,
+  base_key <- .cast_digest(list(schema = "cast_figure_data/9", .cast_fit_identity(fit), provenance,
     comparison[c("groups", "design", "static", "domain", "clamp", "support_probs")],
     object[c("screen", "cv", "eval")], object$protocol$clamp,
     comparison$weights, comparison$threshold, comparison$threshold_sensitivity,
@@ -494,7 +494,7 @@
     value <- utils::read.csv(p); value$product <- basename(sub("[.]csv$", "", p)); value
   }))
   outputs <- c(outputs, coverage_files)
-  data <- list(schema = "cast_figure_data/7", display_coverage = display_coverage, analysis_key = base_key, display_request = display_request, products = completed, screen = object$screen, cv = object$cv,
+  data <- list(schema = "cast_figure_data/9", display_coverage = display_coverage, analysis_key = base_key, display_request = display_request, products = completed, screen = object$screen, cv = object$cv,
     evaluation = ev, diagnostics = diagnostic, folds = info, responses = responses,
     curves = curves, reliability = if (length(reliability)) do.call(rbind, reliability),
     comparison = comparison, attribution = attribution, focus_driver = focus_driver %||% old$focus_driver,
@@ -519,7 +519,7 @@
     cli::cli_abort("include must name figure presets or individual figures.")
   unique(unlist(lapply(include, function(x) {
     if (x == "core") return(intersect(inventory, c("01_model_validation", "02_habitat_change",
-      "03_environmental_driver", "04_support_and_disagreement")))
+      "04_support_and_disagreement", "05_dr_shift_curve", "06_dr_shift_map")))
     if (x == "all") return(inventory)
     pattern <- switch(x,
       basic = "^(01_|07_|11_|12_|13_|15_|S_selection_|S_stability_)",
@@ -536,7 +536,7 @@
   if ("all" %in% include) return(c("maps", "responses", "attribution", "mess"))
   out <- character()
   for (x in include) {
-    if (x == "core") out <- c(out, "maps", "attribution")
+    if (x == "core") out <- c(out, "maps")
     if (x %in% c("maps", "novelty") || grepl("^(02|04|05|08|09|10)(_|$)", x) ||
         (startsWith(x, "S_") && !grepl("^S_(selection|stability)", x)) || x == "S") out <- c(out, "maps")
     if (x == "responses" || startsWith(x, "R_") || grepl("^(06|14)(_|$)", x)) out <- c(out, "responses")
@@ -562,7 +562,7 @@
       any(grepl("^[SDE]_", include))) return(NULL)
   has <- function(id) any(grepl(paste0("^", id, "(_|$)"), include))
   report <- character()
-  if ("core" %in% include || has("02")) report <- c(report, "current", "joint", "joint_change", "effect_tier")
+  if ("core" %in% include || has("02")) report <- c(report, "current", "joint", "joint_change")
   if ("core" %in% include || has("04")) report <- c(report, "support", "positivity", "sd_joint_change")
   if (has("05")) report <- c(report, "climate_main", "lulc_main", "interaction")
   if (has("08")) report <- c(report, "range_class", "range_class_supported", "range_class_common_support")

@@ -84,10 +84,10 @@
   if (!nrow(d)) return(ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0,
     label = "Unassessed: no finite eligible cells", size = 2.5) +
     ggplot2::labs(title = title) + ggplot2::theme_void())
-  categorical <- kind %in% c("range", "support", "positivity", "effect_tier", "novelty", "conflict", "context")
+  categorical <- kind %in% c("range", "support", "positivity", "novelty", "conflict", "context")
   subtitle <- NULL
   if (categorical) {
-    levels <- if (kind == "range") c(-1, 0, 1, 2) else if (kind == "effect_tier") c(-1, 0, 1, 2) else
+    levels <- if (kind == "range") c(-1, 0, 1, 2) else
       if (kind == "context") c(-1, 0, 1, 2, 3) else
       if (kind %in% c("support", "positivity")) c(0, 1, 2) else c(0, 1)
     support_labels <- if (identical(legend, "Observed range"))
@@ -96,15 +96,12 @@
     labels <- switch(kind,
       context = c("Consistent decrease", "No response", "Consistent increase", "Opposite signs", "One background zero"),
       range = c("Loss", "Stable absent", "Gain", "Stable present"),
-      effect_tier = c("Positivity caution", "Uncertain / noise-dominated",
-        "High-confidence decrease", "High-confidence increase"),
       positivity = c("Outside training support", "Inside training support", "Mixed native cells"),
       support = support_labels, novelty = c("Within observed range", "Novel (MESS < 0)"),
       conflict = c("No opposite signs", "Positive/negative conflict"))
     colors <- switch(kind,
       context = c("#B35806", "#EDF2F4", "#2166AC", "#7B3294", "#999999"),
       range = c("#CB4335", "#F2F2F2", "#2E9E5B", "#2E86C1"),
-      effect_tier = c("#F4A582", "#DFE4EA", "#B35806", "#2166AC"),
       positivity = c("#F4A582", "#0B3D5C", "#999999"),
       support = c("#F4A582", "#0B3D5C", "#999999"), novelty = c("#EDF2F4", "#0B3D5C"),
       conflict = c("#EDF2F4", "#B35806"))
@@ -161,14 +158,23 @@
       plot.title = ggplot2::element_text(face = "bold", hjust = .5, size = 8),
       plot.subtitle = ggplot2::element_text(hjust = .5, color = "grey40", size = 6.5),
       legend.title = ggplot2::element_text(size = 6.5), legend.text = ggplot2::element_text(size = 6),
-      legend.position = "bottom", plot.margin = ggplot2::margin(4, 8, 4, 6))
+      legend.position = "right", plot.margin = ggplot2::margin(4, 8, 4, 6))
   p <- .add_china_dashline(p, basemap)
   pts_xy <- as.data.frame(sf::st_coordinates(points))
   names(pts_xy) <- c("lon", "lat")
   p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = pts_xy)
-  .cast_figure_compact(p) + ggplot2::guides(fill = ggplot2::guide_colourbar(
-    direction = "horizontal", title.position = "top", barwidth = grid::unit(23, "mm"),
-    barheight = grid::unit(2.5, "mm")))
+  p <- .add_china_south_sea_inset(
+    p, basemap,
+    data = data.frame(lon = pts_xy$lon, lat = pts_xy$lat, refit_agreement = d$refit_agreement),
+    value_var = "refit_agreement",
+    raster = FALSE,
+    bg_fill = "#F5F7FA",
+    scale = ggplot2::scale_color_gradient2(
+      low = "#B35806", mid = "#F7F7F7", high = "#2166AC",
+      midpoint = .5, limits = c(0, 1), oob = scales::squish, guide = "none"
+    )
+  )
+  .cast_figure_compact(p)
 }
 
 .cast_figure_scenarios <- function(d) {
@@ -291,33 +297,18 @@
     }
     p <- plot(cv, lon = info$lon, lat = info$lat, basemap = basemap, metric = "auc")
     p & .cast_figure_theme()
-  }, 100, !is.null(data$cv))
-  has_tier <- !is.null(path) && "effect_tier" %in% names(terra::rast(path))
+  }, 100, inherits(data$cv, "cast_cv"))
   add("02_habitat_change", function() {
     plots <- list(map("current", limits = suitability_limits()), map("joint", limits = suitability_limits()),
       map("joint_change", kind = "signed", legend = "Future - current"))
-    cred_note <- NULL
-    if (has_tier) {
-      plots[[4L]] <- map("effect_tier", "Credible counterfactual effect", kind = "effect_tier",
-        legend = "Effect tier")
-      if (is.data.frame(cmp$credibility)) {
-        cr <- cmp$credibility[cmp$credibility$scenario == report, , drop = FALSE]
-        if (nrow(cr)) cred_note <- sprintf(
-          "Credible tiers: %.1f%% high-confidence (%.1f%% increase, %.1f%% decrease), %.1f%% uncertain/noise-dominated, %.1f%% positivity caution.",
-          100 * cr$share_confident_total[1L], 100 * cr$share_confident_increase[1L],
-          100 * cr$share_confident_decrease[1L], 100 * cr$share_uncertain[1L],
-          100 * cr$share_positivity_caution[1L])
-      }
-    }
     change <- cmp$summary[cmp$summary$scenario == report & cmp$summary$component == "joint_change", ]
     magnitude <- if (length(change$mean_abs) == 1L && is.finite(change$mean_abs))
       sprintf("Mean absolute change per native cell is %.4g.", change$mean_abs)
-    patchwork::wrap_plots(plots, ncol = if (has_tier) 2 else 3) + .cast_figure_annotation(
-      if (!length(unlist(cmp$groups, use.names = FALSE))) "No changing predictor in the fitted model" else "Counterfactual habitat change and credible effect tiers",
+    patchwork::wrap_plots(plots, ncol = 3) + .cast_figure_annotation(
+      if (!length(unlist(cmp$groups, use.names = FALSE))) "No changing predictor in the fitted model" else "Habitat suitability and projected change",
       paste(c(paste0("Reporting scenario: ", report, ". Current and future share a suitability scale."),
-        magnitude, cred_note,
-        "High-confidence cells satisfy multivariate positivity, cross-model directional agreement, and |delta| > cross-model SD."), collapse = " "))
-  }, if (has_tier) 118 else 76, !is.null(path))
+        magnitude, "Cross-model disagreement and training support are shown separately."), collapse = " "))
+  }, 76, !is.null(path))
   add("03_environmental_driver", function() {
     common <- !is.null(att$common_summary)
     source <- if (common) data$attribution_supported_display else data$attribution_display
@@ -391,10 +382,22 @@
           100*row$reference_all_agree_fraction, 100*row$reference_majority_oppose_fraction)
     }
     patchwork::wrap_plots(plots, ncol = length(plots)) + .cast_figure_annotation(
-      "Where counterfactual interpretation needs caution",
+      "Training support and model disagreement",
       paste(support_note, refit_note,
         "Grey cells mix native positivity classes. SD of paired model changes is not a confidence interval. Uncoloured basemap areas are unpredicted geographic context."))
   }, 82, !is.null(path))
+  if (!is.null(data$causal_shift)) {
+    add("05_dr_shift_curve", function() {
+      plot(data$causal_shift, type = "curve") + .cast_figure_theme() +
+        ggplot2::theme(plot.subtitle = ggplot2::element_text(size = 7.5, lineheight = 1.15))
+    }, 100, !is.null(data$causal_shift$cate_fit),
+    "DR-Shift curve requires cate = TRUE.")
+    add("06_dr_shift_map", function() {
+      plot(data$causal_shift, type = "map", raster = data$causal_raster,
+        basemap = basemap, display_resolution = data$display_resolution)
+    }, 88, !is.null(data$causal_shift$cate_fit) && !is.null(data$causal_raster),
+    "DR-Shift spatial map requires cate = TRUE and a causal_raster from cast_causal_shift_raster().")
+  }
   if (!paired) add("05_factorial_attribution", function() {
     plots <- list(.cast_figure_trend(cmp$binary, c("climate_main", "lulc_main", "joint_change", "interaction"),
       title = "Factorial range contrasts", group_labels = group_labels), map("climate_main", kind = "signed", legend = "Suitability change"),

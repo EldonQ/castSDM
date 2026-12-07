@@ -61,5 +61,5 @@ role of the accessible area in ecological niche modeling and species
 distribution modeling. \emph{Ecological Modelling}, 222(11), 1810-1819.
 }
 \seealso{
-\code{\link[=cast_background]{cast_background()}}, \code{\link[=cast_ensemble_raster]{cast_ensemble_raster()}}
+\code{\link[=cast_background]{cast_background()}}, \code{\link[=cast_compare]{cast_compare()}}
 }
