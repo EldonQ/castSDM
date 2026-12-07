@@ -94,11 +94,11 @@
 #'   unchanged. Display rasters use overlapping valid-cell averages, categorical modes,
 #'   explicit outside/inside/mixed support and maximum novelty flags. Supported
 #'   responses are masked before aggregation; native rasters are unchanged.
-#' @param causal_shift Optional `cast_causal_shift` from [cast_causal_shift()].
-#'   When supplied, registers `05_dr_shift_curve` and (with `causal_raster`)
-#'   `06_dr_shift_map` in the core figure collection.
-#' @param causal_raster Optional `SpatRaster` (or GeoTIFF path) from
-#'   [cast_causal_shift_raster()] containing `cate` and `cate_sig` bands.
+#' @param deconfound Optional `cast_deconfound` from [cast_deconfound()].
+#'   When supplied, registers `05a_deconfound_diagnostics`, `05b_deconfound_curves`,
+#'   and (with `deconfound_raster`) `05c_deconfound_maps` in the core collection.
+#' @param deconfound_raster Optional `SpatRaster` (or GeoTIFF path) from
+#'   [cast_deconfound_raster()].
 #' @param width_mm,dpi Export width and PNG resolution, defaults `183` and
 #'   `600`; matching PDF exports retain vector boundaries/text and embed dense
 #'   gridded data as rasters. Display colour clipping is reported on maps.
@@ -131,7 +131,7 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     display_resolution = .02, width_mm = 183, dpi = 600,
     resources = list(), verbose = TRUE, formats = c("png", "pdf"),
     response_method = c("ale", "pdp"), prepare_only = FALSE,
-    causal_shift = NULL, causal_raster = NULL) {
+    deconfound = NULL, deconfound_raster = NULL) {
   if (!is.environment(getOption("castSDM.fit_identity_cache"))) {
     identity_options <- options(castSDM.fit_identity_cache = new.env(parent = emptyenv()))
     on.exit(options(identity_options), add = TRUE)
@@ -169,11 +169,11 @@ cast_figures <- function(object, comparison, output_dir = NULL,
   if (!is.null(attribution) && (!inherits(attribution, "cast_attribution") ||
       !identical(attribution$weights, comparison$weights)))
     cli::cli_abort("attribution must be a cast_attribution with the comparison's frozen model weights.")
-  if (!is.null(causal_shift) && !inherits(causal_shift, "cast_causal_shift"))
-    cli::cli_abort("causal_shift must be a cast_causal_shift object from cast_causal_shift().")
-  if (!is.null(causal_raster) && !inherits(causal_raster, "SpatRaster") &&
-      (!is.character(causal_raster) || length(causal_raster) != 1L || !file.exists(causal_raster)))
-    cli::cli_abort("causal_raster must be a SpatRaster or an existing GeoTIFF path from cast_causal_shift_raster().")
+  if (!is.null(deconfound) && !inherits(deconfound, "cast_deconfound"))
+    cli::cli_abort("deconfound must be a cast_deconfound object from cast_deconfound().")
+  if (!is.null(deconfound_raster) && !inherits(deconfound_raster, "SpatRaster") &&
+      (!is.character(deconfound_raster) || length(deconfound_raster) != 1L || !file.exists(deconfound_raster)))
+    cli::cli_abort("deconfound_raster must be a SpatRaster or an existing GeoTIFF path from cast_deconfound_raster().")
   requested_drivers <- include[grepl("^[DE]_", include)]
   known_drivers <- as.vector(outer(c("D_", "E_"), attribution$drivers %||% unlist(comparison$groups, use.names = FALSE), paste0))
   if (length(setdiff(requested_drivers, known_drivers)))
@@ -210,8 +210,8 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     display_resolution, resources, verbose, products = products, response_method = response_method,
     response_variables = response_request$variables, response_types = response_request$types,
     display_request = .cast_figure_display_request(include))
-  data$causal_shift <- causal_shift
-  data$causal_raster <- causal_raster
+  data$deconfound <- deconfound
+  data$deconfound_raster <- deconfound_raster
   phase_times <- data.frame(phase = "numerical_products",
     started = format(phase_start, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     elapsed_s = proc.time()[["elapsed"]]-phase_clock, status = "completed")
@@ -246,6 +246,7 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     display_coverage = data$display_coverage,
     support_scope = comparison$support_scope,
     gam_concurvity = data$diagnostics$gam_concurvity,
+    deconfound_diagnostics = if (!is.null(data$deconfound)) data$deconfound$diagnostics else NULL,
     model_weights = data.frame(model = names(comparison$weights), weight = as.numeric(comparison$weights)),
     figure_provenance = data.frame(key = c("training_software_version", "figure_software_version",
       "report_scenario", "native_binary_threshold", "display_resolution_degrees", "display_resampling",
@@ -303,7 +304,7 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     }
     keys <- vapply(paths, function(path) .cast_digest(list(render_seed, name, spec$height_mm,
       tools::file_ext(path), if (name == "03_environmental_driver" || grepl("^[DE]_", name)) .cast_digest(data$attribution),
-      if (name %in% c("05_dr_shift_curve", "06_dr_shift_map")) .cast_digest(list(data$causal_shift$ate, data$causal_shift$shift_label, data$causal_raster)),
+      if (name %in% c("05a_deconfound_diagnostics", "05b_deconfound_curves", "05c_deconfound_maps")) .cast_digest(list(data$deconfound$max_ident_err, data$deconfound$diagnostics, data$deconfound_raster)),
       if (name == "09_extrapolation_mess") unname(tools::md5sum(data$mess_display)))), character(1))
     reusable <- rep(FALSE, length(paths))
     previous_rows <- rep(NA_integer_, length(paths))

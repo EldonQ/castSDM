@@ -96,24 +96,3 @@
       "Not identified: real-world causal effects, occupancy, absolute occurrence probability or realised distribution"),
     stringsAsFactors = FALSE)
 }
-
-.cast_single_raster <- function(x, arg, reference = NULL) {
-  if (is.character(x) && length(x) == 1L && !is.na(x) && file.exists(x)) x <- terra::rast(x)
-  if (!inherits(x, "SpatRaster") || terra::nlyr(x) != 1L)
-    cli::cli_abort("{.arg {arg}} must be a single-layer SpatRaster or readable raster path.")
-  if (!is.null(reference) && !isTRUE(terra::compareGeom(reference, x,
-      lyrs = FALSE, stopOnError = FALSE, messages = FALSE)))
-    cli::cli_abort("{.arg {arg}} is not aligned with current.")
-  x
-}
-
-.cast_factorial_surface_sd <- function(x) {
-  if (is.null(x)) return(NULL)
-  if (any(x < 0, na.rm = TRUE) || any(is.infinite(x)))
-    cli::cli_abort("Surface SD inputs must be non-negative finite values or NA.")
-  a <- x[, 1L]^2; b <- x[, 2L]^2; c <- x[, 3L]^2; d <- x[, 4L]^2
-  z <- cbind(sqrt(a+c), sqrt(a+d), sqrt(a+b), sqrt(a+b+c+d), sqrt(b+d), sqrt(b+c),
-    sqrt(a+b+c+d)/2, sqrt(a+b+c+d)/2)
-  colnames(z) <- .cast_factorial_names()
-  z
-}

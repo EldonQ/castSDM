@@ -74,7 +74,7 @@
 #'   order. Future values must cover every eligible candidate, not just the
 #'   final selection, so fold-specific climate predictors are changed correctly.
 #' @seealso [cast_protocol()], [cast_select()], [cast_cv()],
-#'   [cast_evaluate()], [cast_compare()], [cast_causal_shift()], [cast_report_odmap()]
+#'   [cast_evaluate()], [cast_compare()], [cast_deconfound()], [cast_report_odmap()]
 #' @export
 cast_run <- function(species_data,
                      env_data = NULL,
@@ -431,6 +431,8 @@ cast_run <- function(species_data,
     fit_full = fit_full, call = cl, protocol = protocol,
     projection = projection, output_dir = output_dir, receipts = receipts
   )
+  keep_cols <- intersect(c("lon", "lat", "presence", screen$selected), names(species_data))
+  result$data <- species_data[, keep_cols, drop = FALSE]
   result["spatial_baseline"] <- list(.cast_spatial_baseline(split, protocol$coords_crs))
   result$diagnostics <- cast_diagnose(result,
     output_dir = if (!is.null(out)) file.path(output_dir, "diagnostics"))

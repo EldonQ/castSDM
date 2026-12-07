@@ -270,7 +270,7 @@
 #'   Built-in GAM/BAM predictions are independent of processing batch size.
 #'   Supported additive models reuse unchanged terms with regular prediction;
 #'   this is a computational identity, not a new effect estimator.
-#' @seealso [cast_compare()], [cast_causal_shift()], [cast_explore()]
+#' @seealso [cast_compare()], [cast_deconfound()], [cast_explore()]
 #' @export
 cast_attribution <- function(fit, current, future, drivers = NULL, cv = NULL,
                              weights = NULL, models = NULL,

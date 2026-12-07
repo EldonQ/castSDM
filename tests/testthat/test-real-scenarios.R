@@ -33,7 +33,7 @@ test_that("actual raster and table contrasts agree and resume without recomputat
   }
 })
 
-test_that("single-worker resource default holds and core cast_figures exports DR-Shift cleanly", {
+test_that("single-worker resource default holds and core cast_figures exports Spatial+ panels cleanly", {
   expect_identical(castSDM:::.cast_resources(list(cores = 8))$workers, 1L)
   expect_identical(castSDM:::.cast_resources(list(cores = 8))$threads, 8L)
 
@@ -48,16 +48,18 @@ test_that("single-worker resource default holds and core cast_figures exports DR
     output_dir = tempfile("core_fig_cmp_"), verbose = FALSE)
   res <- structure(list(fit = fit, fit_full = fit, cv = NULL,
     protocol = list(clamp = FALSE)), class = "cast_result")
-  dr <- cast_causal_shift(train_df, shift = x$future[at, x$variables, drop = FALSE],
-    folds = x$fold[at], ntree = 60L, seed = 42L, verbose = FALSE)
-  dr_r <- cast_causal_shift_raster(dr, grids$current[[dr$modifiers]], verbose = FALSE)
+  dc <- suppressWarnings(
+    cast_deconfound(train_df, covariates = x$variables, k_x = 5L, k_s = 25L, verbose = FALSE)
+  )
+  dc_r <- cast_deconfound_raster(dc, grids$current[[x$variables]],
+    grids$future[[x$variables]], verbose = FALSE)
   fig_dir <- tempfile("core_figs_")
   figs <- cast_figures(res, cmp, output_dir = fig_dir, basemap = "none",
     include = "core", formats = "png", dpi = 72L,
-    causal_shift = dr, causal_raster = dr_r, verbose = FALSE)
+    deconfound = dc, deconfound_raster = dc_r, verbose = FALSE)
   expect_false("03_environmental_driver" %in% figs$status$figure)
   expect_true(all(c("02_habitat_change", "04_support_and_disagreement",
-    "05_dr_shift_curve", "06_dr_shift_map") %in% figs$status$figure))
+    "05a_deconfound_diagnostics", "05b_deconfound_curves", "05c_deconfound_maps") %in% figs$status$figure))
   expect_true(all(figs$status$status[figs$status$figure != "01_model_validation"] == "written_not_visually_checked"))
 })
 

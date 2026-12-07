@@ -1,18 +1,16 @@
 # castSDM
 
-**Debiased Causal Shift Effects for Species Distribution Models.**
+**Spatial Deconfounding for Causal Species Distribution Models.**
 
-`castSDM` is a general-purpose, taxon- and region-agnostic SDM package pairing a lean, leak-free SDM backbone (`RF`, `MaxEnt`, `GAM`) with **Spatial Cross-Fitted Doubly-Robust Shift-Intervention Causal Inference (`DR-Shift` / `DR-Learner`)**.
+`castSDM` is a general-purpose, taxon- and region-agnostic SDM package pairing a lean, leak-free SDM backbone (`RF`, `MaxEnt`, `GAM`) with **Nonlinear Spatial+ Deconfounding** (`mgcv`-native; Dupont, Wood & Augustin 2022; Dupont & Augustin 2024; Gilbert et al. 2026).
 
-## Core Causal Innovation: `DR-Shift`
+## Core Causal Innovation: `cast_deconfound()` (Nonlinear Spatial+)
 
-Standard SDM projections compare $\hat{f}(X^\delta) - \hat{f}(X)$ as a plug-in difference, which suffers from regularization bias and ignores confounding/overlap structure, while linear DML slopes ($\theta$) cancel out across unimodal ecological niches.
+Correlative SDMs frequently mistake unmeasured smooth spatial processes (dispersal barriers, biogeographic history, sampling intensity) for environmental suitability, distorting nonlinear response curves and biasing climate-change projections. `castSDM` integrates one unified, wheel-reinvention-free spatial deconfounding workflow (`cast_deconfound()`, `predict()`, `cast_deconfound_raster()`, `plot()`):
 
-`castSDM` implements one unified, general-purpose causal estimator (`cast_causal_shift()`, `predict()`, `cast_causal_shift_raster()`, `plot()`):
-- **Nonparametric & Unimodal-Safe**: Estimates the shift-intervention estimand $\psi(\delta) = \mathbb{E}[Y(X^\delta) - Y(X)]$ via out-of-fold spatial cross-fitted orthogonal pseudo-outcomes:
-  $$\phi_i(\delta) = \big[\hat{m}^{(-k)}(X_i^\delta) - \hat{m}^{(-k)}(X_i)\big] + \big[\hat{r}^{(-k)}(X_i) - 1\big]\big[Y_i - \hat{m}^{(-k)}(X_i)\big]$$
-- **Zero Dataset or Variable Hardcoding**: Works for any species, any region, any predictor naming convention, and any additive shift or scenario `data.frame` without manual DAGs or regex heuristics.
-- **Spatial Cluster-Robust Inference & Heterogeneity (`DR-Learner`)**: Computes spatial cluster-robust SEs/CIs and fits a smooth DR-Learner surface to map where suitability increases, decreases, or remains statistically uncertain.
+- **Causal Identifiability Diagnostic ($R^2_{\text{local}}$)**: Quantifies each predictor's local non-spatial variance share orthogonal to smooth geography and warns transparently when collinearity limits causal identifiability.
+- **Debiased Nonlinear Response Curves**: Residualizes penalized spline bases against a shared thin-plate spatial spline `s(lon, lat)` via `mgcv::smoothCon()` + `gam(..., paraPen = ...)` to recover unconfounded response curves with analytical 95% Bayesian confidence intervals.
+- **Decoupled Raster Mapping & Confounding Bias Contrast**: Analytically separates the unmeasured spatial confounder field $g(s)$, pure abiotic niche suitability, causal future-climate change, and naive-vs-causal projection bias across high-resolution GeoTIFFs.
 
 ## Standard SDM Backbone & Interactive Explorer
 
@@ -36,14 +34,15 @@ protocol <- cast_protocol(
 )
 run <- cast_run(species_data, protocol = protocol, output_dir = "results/training")
 
-# 2. Debiased Spatial DR-Shift Causal Inference (single driver or scenario)
-dr <- cast_causal_shift(run, shift = c(bio01 = 2.0), num_threads = 4)
-summary(dr)
-plot(dr) # Heterogeneous shift curve + 95% cluster CI
+# 2. Nonlinear Spatial+ Deconfounding & Identifiability Diagnostics
+dc <- cast_deconfound(run)
+plot(dc, type = "diagnostics")
+plot(dc, type = "curves")
 
-# 3. Map spatially varying DR-Shift effects across landscape
-dr_map <- cast_causal_shift_raster(dr, current_raster, filename = "results/dr_shift.tif")
-plot(dr, raster = dr_map, basemap = "world")
+# 3. Stream deconfounded suitability & climate-change bias across rasters
+r_dc <- cast_deconfound_raster(dc, current_raster, future_raster,
+                               filename = "results/deconfounded.tif")
+plot(dc, type = "maps", raster = r_dc, basemap = "world")
 ```
 
 ## License

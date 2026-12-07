@@ -44,29 +44,6 @@
   matrix(out, nrow = nrow(X), ncol = length(steps))
 }
 
-.cast_support_fraction <- function(ref, driver, steps,
-                                   probs = c(0.01, 0.99), newdata = ref) {
-  colMeans(.cast_support_rows(newdata, driver, steps,
-                              .cast_support_bounds(ref, probs)))
-}
-
-# Refuse a shift that leaves every observed value of the driver outside the
-# training range: the contrast would be pure extrapolation everywhere.
-.cast_check_shift_reachable <- function(ref, driver, steps) {
-  v <- ref[[driver]]
-  v <- v[is.finite(v)]
-  if (!length(v)) return(invisible(TRUE))
-  lim <- range(v)
-  frac <- vapply(steps, function(s)
-    mean(v + s >= lim[1] & v + s <= lim[2]), numeric(1))
-  if (all(frac <= 0)) {
-    cli::cli_abort(c(
-      "Every {.val {driver}} value shifted by {.val {steps}} leaves the training range.",
-      "i" = "These contrasts would require complete range extrapolation; reduce the shifts."))
-  }
-  invisible(TRUE)
-}
-
 .cast_reference <- function(fit, env_vars) {
   ref <- fit$scaling$reference
   if (is.null(ref)) {
@@ -81,16 +58,5 @@
   }
   ref[, env_vars, drop = FALSE]
 }
-
-# ---- internals ------------------------------------------------------------
-
-.cast_effect_assumptions <- function() paste(
-  "Model-based interventional contrast (g-computation / standardization).",
-  "Causal interpretation requires consistency, a justified adjustment set,",
-  "no uncontrolled confounding, joint positivity, and adequate response and",
-  "observation models. Quantile-box coverage only diagnoses range",
-  "extrapolation; it does not establish joint positivity or identification.",
-  "On presence/background data the scale is relative suitability, not",
-  "occurrence probability.")
 
 # ---- end of effect-grid helpers --------------------------------------------

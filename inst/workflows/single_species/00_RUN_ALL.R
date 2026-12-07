@@ -30,8 +30,7 @@ local({
   if (is.null(cfg)) stop("No input configuration for ", taxon, "; use cast_workflow() to specify its records and data.")
   message("Selected case: ", taxon, " [", selection$source, "]")
   message("Occurrence file: ", cfg$occurrence_file)
-  message("Input: ", cfg$input_type, "; domain: ", cfg$domain_mode,
-    if (is.null(cfg$layer_manifest)) paste0("; current product: ", cfg$current_lulc_product) else "; explicit layer manifest")
+  message("Input: ", cfg$input_type, "; domain: ", cfg$domain_mode, "; explicit layer manifest")
   message("Declared settings: thinning=", cfg$occurrence_thin_km, " km; backgrounds=",
     cfg$bg_n %||% "derived from input locations",
     "; coverage>=", cfg$predictor_min_coverage, "; selection=", cfg$protocol$select_method,
@@ -42,12 +41,11 @@ local({
     "; spatial CV=", cfg$protocol$cv_k, " (", cfg$protocol$block_method,
     "); models=", paste(cfg$protocol$models, collapse=","))
   message("Species training cache: ", cfg$cache_root)
-  if (is.null(cfg$layer_manifest)) case_inventory_ensure(root, cfg$nsdm_data_root, include_future = !design_only) else
-    case_manifest_inventory(cfg, include_future = !design_only)
+  case_manifest_inventory(cfg, include_future = !design_only)
   cfg$runtime <- runtime
   cfg$runtime$script_hashes <- tools::md5sum(list.files(root, pattern = "\\.R$", full.names = TRUE))
   for (path in c(cfg$occurrence_file, cfg$nsdm_pool_csv, if (!design_only) cfg$future_layers_csv))
-    if (!file.exists(path)) stop("Missing input: ", path, ". Check paths or run 00_INVENTORY.R.")
+    if (!file.exists(path)) stop("Missing input: ", path)
   case_runtime_preflight(cfg, include_future = !design_only)
   if (cfg$input_type == "gbif" && !nzchar(Sys.which("cs2cs")))
     stop("Add PROJ cs2cs to PATH for this data adapter before running.")

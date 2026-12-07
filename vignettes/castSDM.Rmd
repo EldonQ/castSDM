@@ -1,8 +1,8 @@
 ---
-title: "Debiased Causal Shift Effects with castSDM"
+title: "Spatial Deconfounding for Causal Species Distribution Models with castSDM"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Debiased Causal Shift Effects with castSDM}
+  %\VignetteIndexEntry{Spatial Deconfounding for Causal Species Distribution Models with castSDM}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -12,32 +12,36 @@ has_deps <- all(vapply(
   c("terra", "ranger", "maxnet", "mgcv"),
   requireNamespace, logical(1), quietly = TRUE
 ))
+kn_ok <- has_deps
 knitr::opts_chunk$set(
-  eval = has_deps,
+  eval = kn_ok,
   collapse = TRUE,
   comment = "#>"
 )
 ```
 
 `castSDM` is a general-purpose species distribution modeling (SDM) toolkit
-pairing a leak-free spatial SDM backbone (Random Forest, MaxEnt, GAM) with
-**Spatial Cross-Fitted Doubly-Robust Shift-Intervention Causal Inference (`DR-Shift`)**.
-Under any user-declared additive environmental shift ($X \mapsto X^\delta$) or
-paired future scenario raster, `cast_causal_shift()` estimates:
+pairing a leak-free spatial SDM backbone (`rf`, `maxent`, `gam`) with
+**`mgcv`-native Nonlinear Spatial+ Spatial Deconfounding** (Dupont, Wood &
+Augustin 2022 *Biometrics*; Dupont & Augustin 2024 *JABES*; Gilbert et al. 2026
+*JRSS-A*). Correlative SDMs often conflate smooth unmeasured spatial
+processes (dispersal barriers, biogeographic history, sampling intensity) with
+environmental suitability, distorting response curves and biasing future-climate
+projections. `cast_deconfound()` separates the spatial confounder field $g(s)$
+from nonlinear environmental responses $h_j(X_j)$:
 
-1. **Debiased global average shift effect (ATE)** via the Neyman-orthogonal
-   pseudo-outcome $\phi_i(\delta)$ with out-of-fold classification density ratios,
-   quantile clipping, and Hájek normalization (reporting effective sample size
-   `ess_ratio` and spatial cluster-robust standard errors); and
-2. **Spatially heterogeneous shift effect surface (`DR-Learner`)** projecting
-   nonparametric CATEs and cluster $Z$-significance maps across arbitrary
-   nonlinear ecological niches via `cast_causal_shift_raster()`.
+1. **Causal Identifiability Diagnostic ($R^2_{\text{local}}$)**: Quantifies the
+   share of each predictor's variance orthogonal to smooth geography and warns
+   when spatial collinearity weakens causal identifiability.
+2. **Debiased Nonlinear Response Curves**: Fits a deconfounded spatial GAM via
+   `mgcv::smoothCon()` + `gam(..., paraPen = ...)` and evaluates unconfounded
+   curves with analytical 95% confidence bands alongside a matched naive GAM.
+3. **Decoupled Raster Mapping (`cast_deconfound_raster()`)**: Streams float32
+   ZSTD GeoTIFF layers for the stripped spatial confounder `g_confounder`, pure
+   abiotic niche suitability `suitability_env`, causal climate shift
+   `delta_causal`, and `confounding_bias` (`delta_naive - delta_causal`).
 
 ## 1. Load the bundled real-data example
-
-`castSDM` ships a compact real-data fixture (`inst/extdata/schizothoracinae`)
-built from public SchiSOFT occurrence records (CC BY 4.0) and CHELSA v2.1
-current (1981--2010) and SSP585 (2071--2100) bioclimatic layers (CC0 1.0).
 
 ```{r load-data}
 library(castSDM)
@@ -47,17 +51,11 @@ ext_dir <- system.file("extdata/schizothoracinae", package = "castSDM")
 ex <- readRDS(file.path(ext_dir, "records.rds"))
 at <- ex$partition == "train"
 train_df <- ex$data[at, c("lon", "lat", "presence", ex$variables)]
-fut_df   <- ex$future[at, ex$variables, drop = FALSE]
-folds    <- ex$fold[at]
 current_r <- rast(file.path(ext_dir, "current.tif"))
 future_r  <- rast(file.path(ext_dir, "future.tif"))
 ```
 
 ## 2. Screen predictors and fit a frozen SDM ensemble
-
-Default screening uses preference-ordered collinearity pruning (`|r| <= 0.7`,
-`VIF <= 5`; Dormann et al. 2013) ranked by univariate linear + quadratic
-binomial BIC, with `"collinear_bic"` adding a conditional BIC pass.
 
 ```{r fit-models}
 screen <- cast_select(train_df, method = "collinear", env_vars = ex$variables,
@@ -74,78 +72,33 @@ fit <- cast_fit(
 )
 ```
 
-## 3. Paired counterfactual scenario comparison
+## 3. Nonlinear Spatial+ Deconfounding (`cast_deconfound()`)
 
-`cast_compare()` freezes the fitted ensemble and evaluates `current_r` against
-future scenario stacks, writing continuous effects, cross-model spread,
-multivariate positivity, and credible effect tiers in bounded-memory float32
-ZSTD GeoTIFF blocks.
-
-```{r scenario-compare}
-w <- setNames(rep(1 / length(fit$models), length(fit$models)), names(fit$models))
-cmp <- cast_compare(
-  fit,
-  current = current_r,
-  future = list(ssp585_2071_2100 = future_r),
-  groups = list(climate = fit$env_vars),
-  weights = w,
-  output_dir = tempfile("cast_vignette_cmp_"),
-  verbose = FALSE
-)
-
-cmp$summary[, c("scenario", "component", "mean", "mean_abs", "mean_model_sd")]
-```
-
-## 4. Debiased causal shift inference (`DR-Shift`)
-
-Unlike global linear causal estimators that average opposite slopes across
-unimodal ecological niches, `cast_causal_shift()` estimates nonparametrically
-debiased shift effects both for single-driver perturbations (`+0.5 SD`) and
-full multi-driver counterfactual scenarios (`fut_df`), while surfacing effective
-sample size overlap (`ess_ratio`) and spatial cluster-robust confidence intervals.
-
-```{r dr-shift}
-drv <- fit$env_vars[1L]
-delta <- 0.5 * stats::sd(train_df[[drv]])
-
-dr_std <- cast_causal_shift(
+```{r deconfound}
+dc <- cast_deconfound(
   train_df,
-  shift = stats::setNames(delta, drv),
   covariates = fit$env_vars,
-  folds = folds,
-  ntree = 120L,
-  seed = 42L,
+  k_x = 6L,
+  k_s = 40L,
   verbose = FALSE
 )
-summary(dr_std)[, c("shift", "ate", "ate_plugin", "se_cluster", "p_value", "ess_ratio")]
-
-dr_scen <- cast_causal_shift(
-  train_df,
-  shift = fut_df[, fit$env_vars, drop = FALSE],
-  covariates = fit$env_vars,
-  folds = folds,
-  ntree = 120L,
-  seed = 42L,
-  verbose = FALSE
-)
-summary(dr_scen)[, c("shift", "ate", "ate_plugin", "se_cluster", "low_half_ate", "high_half_ate", "ess_ratio")]
+dc$diagnostics
 ```
 
-Project the fitted `DR-Learner` CATE surface over raster stacks with
-`cast_causal_shift_raster()` and visualize both response curves and spatial
-significance maps via `plot()`:
+Project the deconfounded niche, stripped spatial confounder, and future
+projection bias across `current_r` and `future_r`, and inspect diagnostics,
+curves, and maps via `plot()`:
 
-```{r dr-shift-raster, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 6.5, fig.height = 4.2}
-dr_r <- cast_causal_shift_raster(dr_std, current_r[[fit$env_vars]], verbose = FALSE)
-attr(dr_r, "cate_summary")
+```{r deconfound-plot, eval = kn_ok && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 6.5, fig.height = 4.2}
+r_dc <- cast_deconfound_raster(dc, current_r[[fit$env_vars]], future_r[[fit$env_vars]],
+                               verbose = FALSE)
+attr(r_dc, "deconfound_summary")
 
-plot(dr_std)
-plot(dr_std, raster = dr_r, basemap = "none", display_resolution = 50000)
+plot(dc, type = "diagnostics")
+plot(dc, type = "curves")
+plot(dc, type = "maps", raster = r_dc, basemap = "none", display_resolution = 50000)
 ```
 
-## 5. Full regional pipelines and Shiny explorer
+## 4. Full spatial validation pipelines and Shiny explorer
 
-For multi-scenario regional or national 1-km studies with nested spatial block
-CV, hold-out evaluation, parallel scenario execution, and publication
-cartography, use `cast_run()`, `cast_figures()`, `cast_workflow()`, or launch
-the interactive explorer `cast_app()`.
+Use `cast_run()`, `cast_compare()`, `cast_figures(..., deconfound = dc, deconfound_raster = r_dc)`, `cast_workflow()`, or `cast_app()` to execute full spatial cross-validation, multi-scenario comparisons, and interactive browser inspection.

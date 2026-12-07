@@ -519,7 +519,7 @@
     cli::cli_abort("include must name figure presets or individual figures.")
   unique(unlist(lapply(include, function(x) {
     if (x == "core") return(intersect(inventory, c("01_model_validation", "02_habitat_change",
-      "04_support_and_disagreement", "05_dr_shift_curve", "06_dr_shift_map")))
+      "04_support_and_disagreement", "05a_deconfound_diagnostics", "05b_deconfound_curves", "05c_deconfound_maps")))
     if (x == "all") return(inventory)
     pattern <- switch(x,
       basic = "^(01_|07_|11_|12_|13_|15_|S_selection_|S_stability_)",

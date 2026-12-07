@@ -39,7 +39,7 @@ test_that("fresh no-code setup has no fish-specific target or domain", {
   Sys.unsetenv("CAST_SPECIES"); setwd(root)
   defaults <- castSDM:::.cast_app_setup_defaults(NULL,NULL)
   expect_identical(defaults$species,"")
-  expect_identical(defaults$domain,"national")
+  expect_identical(defaults$domain,"custom_mask")
   expect_false(grepl("Schizothoracinae",defaults$path,fixed=TRUE))
 })
 

@@ -24,8 +24,8 @@ cast_figures(
   formats = c("png", "pdf"),
   response_method = c("ale", "pdp"),
   prepare_only = FALSE,
-  causal_shift = NULL,
-  causal_raster = NULL
+  deconfound = NULL,
+  deconfound_raster = NULL
 )
 }
 \arguments{
@@ -88,12 +88,12 @@ reuse the same layout; no duplicate diagnostic calculations are needed.}
 without exporting figures. Follow with \code{render_only = TRUE} to separate
 environmental response computation from visual rendering.}
 
-\item{causal_shift}{Optional \code{cast_causal_shift} from \code{\link[=cast_causal_shift]{cast_causal_shift()}}.
-When supplied, registers \verb{05_dr_shift_curve} and (with \code{causal_raster})
-\verb{06_dr_shift_map} in the core figure collection.}
+\item{deconfound}{Optional \code{cast_deconfound} from \code{\link[=cast_deconfound]{cast_deconfound()}}.
+When supplied, registers \verb{05a_deconfound_diagnostics}, \verb{05b_deconfound_curves},
+and (with \code{deconfound_raster}) \verb{05c_deconfound_maps} in the core collection.}
 
-\item{causal_raster}{Optional \code{SpatRaster} (or GeoTIFF path) from
-\code{\link[=cast_causal_shift_raster]{cast_causal_shift_raster()}} containing \code{cate} and \code{cate_sig} bands.}
+\item{deconfound_raster}{Optional \code{SpatRaster} (or GeoTIFF path) from
+\code{\link[=cast_deconfound_raster]{cast_deconfound_raster()}}.}
 }
 \value{
 A \code{cast_figures} list with \code{status}, \code{requested}, \code{tables}, \code{data_file}, output

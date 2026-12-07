@@ -574,57 +574,6 @@ compute_cbi <- function(pred, obs, n_bins = 101L) {
   if (integer) as.integer(x) else as.numeric(x)
 }
 
-
-#' Write a Raster Atomically
-#'
-#' Writes to a temporary sibling path and renames it into place, so an
-#' interrupted run can never leave a truncated GeoTIFF at the final path.
-#' Resume logic elsewhere keys off `file.exists()`, which previously meant a
-#' half-written output was silently accepted as a complete one on the next
-#' run. Existing outputs are moved aside for recoverable replacement on
-#' Windows; a failed rename never falls back to copying into the final path.
-#'
-#' @param r A `terra::SpatRaster` to write.
-#' @param path Final output path.
-#' @param compression Character. GeoTIFF compression, default `"LZW"`.
-#' @param datatype Character. GDAL datatype, default `"FLT4S"`.
-#' @keywords internal
-#' @noRd
-.cast_write_raster_atomic <- function(r, path, compression = "LZW",
-                                      datatype = "FLT4S") {
-  # The temp name MUST keep the original extension: terra::writeRaster()
-  # infers the GDAL driver from it and refuses a suffix-less path.
-  ext <- tools::file_ext(path)
-  stem <- if (nzchar(ext)) tools::file_path_sans_ext(path) else path
-  tmp <- paste0(stem, ".cast-tmp-", Sys.getpid(),
-                if (nzchar(ext)) paste0(".", ext) else "")
-  ok <- FALSE
-  on.exit({
-    if (!ok && file.exists(tmp)) unlink(tmp)
-  }, add = TRUE)
-  terra::writeRaster(
-    r, tmp, overwrite = TRUE,
-    gdal = c(paste0("COMPRESS=", compression), "TILED=YES"),
-    wopt = list(datatype = datatype)
-  )
-  .cast_publish_raster(tmp, path, overwrite = TRUE)
-  ok <- TRUE
-  invisible(path)
-}
-
-
-#' Sanitise a User-Supplied Output Identifier
-#'
-#' Scenario names and output prefixes reach the filesystem through
-#' `paste0(prefix, "_prediction.csv")` and friends. Without this guard a
-#' scenario literally named `"../../etc/cron.d/x"` escapes the output
-#' directory. Any path separator, parent reference, or control character is
-#' replaced, and the result is rejected if nothing usable remains.
-#'
-#' @param x Character scalar to sanitise.
-#' @param arg Argument name used in messages.
-#' @keywords internal
-#' @noRd
 .cast_safe_name <- function(x, arg = "name") {
   if (!is.character(x) || length(x) != 1L || is.na(x)) {
     cli::cli_abort("{.arg {arg}} must be a single character string.")

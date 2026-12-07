@@ -1,12 +1,14 @@
-# Resolve one explicitly configured project independently of the taxon name.
+# Resolve one explicitly configured project independently of taxon or region.
 castsdm_species_configs <- function(root) {
   settings <- castSDM:::.cast_workflow_selection(root, allow_unconfigured = TRUE)$settings
   if (is.null(settings)) return(list())
   data_root <- settings$data_dir
   manifest <- settings$layer_manifest
-  mask <- if (is.null(manifest)) file.path(data_root, "mask_china.tif") else settings$domain_mask
+  mask <- settings$domain_mask
+  if (is.null(manifest) || is.null(mask)) {
+    stop("Workflow settings require explicit layer_manifest and domain_mask.")
+  }
   output <- Sys.getenv("CAST_OUTPUT_ROOT", file.path(root, "output"))
-  product <- settings$lulc_product %||% "glu"
   resources <- settings$resources %||% list(cores = 4L, workers = 1L, memory_mb = 4096)
   seed <- 42L
   protocol <- castSDM::cast_protocol(
@@ -29,19 +31,17 @@ castsdm_species_configs <- function(root) {
     cache_root = file.path(output, ".training-cache", settings$species),
     reference_mask = mask, layer_manifest = manifest, occurrence_crs = settings$occurrence_crs,
     report_scenario = settings$report_scenario,
-    basemap = settings$basemap %||% (if (is.null(manifest)) "china" else "world"),
-    nsdm_pool_csv = file.path(root, "config", if (is.null(manifest))
-      paste0("pool_current_eligible_", product, ".csv") else "manifest_current.csv"),
-    future_layers_csv = file.path(root, "config", if (is.null(manifest)) "future_layers.csv" else "manifest_future.csv"),
-    input_type = settings$input_type %||% "gbif", current_lulc_product = product,
-    domain_mode = settings$domain %||% "national", analysis_domain_mask_file = settings$domain_mask,
+    basemap = settings$basemap %||% "world",
+    nsdm_pool_csv = file.path(root, "config", "manifest_current.csv"),
+    future_layers_csv = file.path(root, "config", "manifest_future.csv"),
+    input_type = settings$input_type %||% "coordinates",
+    domain_mode = settings$domain %||% "custom_mask",
+    analysis_domain_mask_file = mask,
     validation_target = settings$validation_target %||% "spatial_transfer",
-    predictor_file = settings$predictor_file %||%
-      if (is.null(manifest) && file.exists(file.path(root, "config", "predictor_pool.csv")))
-        file.path(root, "config", "predictor_pool.csv"),
+    predictor_file = settings$predictor_file,
     occurrence_uncertainty_m = NULL, occurrence_keep_unknown_uncertainty = TRUE,
     occurrence_year_range = NULL, occurrence_keep_unknown_year = TRUE,
-    occurrence_year_semantics = "Source dates and record years retained; matching requires a reported sampling year",
+    occurrence_year_semantics = "Source dates and record years retained",
     occurrence_thin_km = settings$thin_km %||% 0, occurrence_thin_order = "random",
     preprocessing_scope = "configured records inside the analysis mask",
     bg_n = settings$background_points, bg_strategy = "random",
@@ -53,10 +53,6 @@ castsdm_species_configs <- function(root) {
     seed = seed, protocol = protocol, resources = resources,
     projection_cores = settings$projection_cores,
     support_probs = c(0, 1), diagnostic_thresholds = c(.3, .5, .7),
-    figure_response_method = "ale", figure_response_grid = 50L, figure_display_resolution = .02,
-    scenario_climate_model = "ensmean", climate_baseline = "1981_2010",
-    scenario_ssps = c("ssp126", "ssp370", "ssp585"),
-    scenario_periods = c("2011_2040", "2041_2070", "2071_2100"),
-    scenario_report_ssp = "ssp585", scenario_report_period = "2071_2100")
+    figure_response_method = "ale", figure_response_grid = 50L, figure_display_resolution = .02)
   stats::setNames(list(cfg), settings$species)
 }

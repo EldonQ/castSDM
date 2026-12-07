@@ -99,5 +99,5 @@ restored afterwards.
 
 \seealso{
 \code{\link[=cast_protocol]{cast_protocol()}}, \code{\link[=cast_select]{cast_select()}}, \code{\link[=cast_cv]{cast_cv()}},
-\code{\link[=cast_evaluate]{cast_evaluate()}}, \code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_causal_shift]{cast_causal_shift()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
+\code{\link[=cast_evaluate]{cast_evaluate()}}, \code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_deconfound]{cast_deconfound()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
 }

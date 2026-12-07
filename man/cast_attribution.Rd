@@ -140,5 +140,5 @@ Supported additive models reuse unchanged terms with regular prediction;
 this is a computational identity, not a new effect estimator.
 }
 \seealso{
-\code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_causal_shift]{cast_causal_shift()}}, \code{\link[=cast_explore]{cast_explore()}}
+\code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_deconfound]{cast_deconfound()}}, \code{\link[=cast_explore]{cast_explore()}}
 }

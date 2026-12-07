@@ -4,11 +4,11 @@
 \name{castSDM-package}
 \alias{castSDM}
 \alias{castSDM-package}
-\title{castSDM: Debiased Causal Shift Effects for Species Distribution Models}
+\title{castSDM: Spatial Deconfounding for Causal Species Distribution Models}
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-General-purpose species distribution modeling toolkit pairing a lean, leak-free spatial SDM backbone (RF, MaxEnt, GAM) with spatial block cross-fitted Doubly-Robust Shift-Intervention causal inference (DR-Shift and DR-Learner) to estimate debiased global and spatially heterogeneous environmental shift effects for arbitrary nonlinear niches and arbitrary predictor sets. Includes preference-ordered collinearity screening, nested spatial CV, bounded-memory float32 ZSTD raster streaming, publication cartography, and an interactive Shiny explorer.
+General-purpose species distribution modeling toolkit pairing a lean, leak-free spatial SDM backbone (RF, MaxEnt, GAM) with mgcv-native Nonlinear Spatial+ spatial deconfounding (Dupont, Wood & Augustin 2022; Dupont & Augustin 2024) to separate unmeasured spatial confounding from causal environmental niche responses, quantify local identifiability (R2_local), and expose climate-projection confounding bias across high- resolution rasters. Includes preference-ordered collinearity screening, nested spatial CV, bounded-memory float32 ZSTD raster streaming, publication cartography, and an interactive Shiny explorer.
 }
 \seealso{
 Useful links:

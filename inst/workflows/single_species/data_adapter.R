@@ -47,7 +47,10 @@ nsdm_project_occurrences <- function(lonlat, target_crs) {
 }
 
 case_reference_mask <- function(cfg) {
-  cfg$reference_mask %||% file.path(cfg$nsdm_data_root, "mask_china.tif")
+  if (is.null(cfg$reference_mask) || !nzchar(cfg$reference_mask)) {
+    stop("Workflow configuration requires an explicit domain_mask / reference_mask.")
+  }
+  cfg$reference_mask
 }
 
 case_manifest_inventory <- function(cfg, include_future) {
@@ -100,7 +103,7 @@ case_manifest_inventory <- function(cfg, include_future) {
 }
 
 nsdm_default_pool_csv <- function() {
-  file.path(Sys.getenv("CAST_EXAMPLE_ROOT", getwd()), "config", "pool_current_eligible_glu.csv")
+  file.path(Sys.getenv("CAST_EXAMPLE_ROOT", getwd()), "config", "manifest_current.csv")
 }
 
 # ---- Current stack -----------------------------------------------------------
@@ -178,7 +181,7 @@ nsdm_check_geom <- function(paths, reference, label = "layer") {
 nsdm_load_current_stack <- function(varnames = NULL,
                                     pool_csv = nsdm_default_pool_csv(),
                                     data_root,
-                                    check_geom = TRUE, reference = file.path(data_root, "mask_china.tif"),
+                                    check_geom = TRUE, reference = NULL,
                                     verbose = TRUE) {
   if (!requireNamespace("terra", quietly = TRUE)) {
     stop("Package 'terra' is required to load environmental rasters.")

@@ -4,8 +4,8 @@
   settings <- selection$settings
   settings <- settings %||% list()
   utils::modifyList(list(path = root, data_dir = Sys.getenv("CAST_DATA_ROOT", ""),
-    occurrence_file = "", species = "", domain = "national",
-    input_type = "gbif", lulc_product = "glu", models = c("rf", "maxent", "gam"), cv_k = 5L,
+    occurrence_file = "", species = "", domain = "custom_mask",
+    input_type = "coordinates", models = c("rf", "maxent", "gam"), cv_k = 5L,
     resources = list(cores = 4L, workers = 1L, memory_mb = 4096)), settings)
 }
 

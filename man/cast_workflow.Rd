@@ -26,27 +26,17 @@ original bundled case it is the root of that case's environmental library.}
 from a filename or a previous case. Input format and domain are separate
 settings and are never inferred from the taxon name.}
 
-\item{settings}{Named list: \code{domain} (\code{national} or \code{custom_mask}), \code{domain_mask} (path to an aligned study-domain raster;
-positive cells are active),
-\code{input_type} (\code{gbif} or \code{nsdm_occ}), \code{lulc_product} (\code{glu} or \code{hlu}),
-\code{models}, \code{cv_k}, \code{block_method} (\code{auto}, \code{blockcv} or \code{grid}), \code{block_size}
-(metres for \code{blockcv}; NULL estimates the range), \code{holdout_block_size}
-(optional distinct outer scale), \code{background_points} (optional, defaults to the count of eligible occurrence cells or supplied target-group cells), \code{thin_km} (optional additional thinning in km),
-\code{predictor_min_coverage} (actual-domain coverage), \code{vif_threshold}, \code{predictor_missing}, and \code{resources} (cores, workers, memory_mb).
-Optional \code{predictor_file} is a CSV with a \code{layer} column (and optional
-\code{include} TRUE/FALSE column; defaults to \code{config/predictor_pool.csv} when present).
-Optional \code{target_group_file} contains comparable survey locations with
-projected \code{X} and \code{Y} coordinates in the environmental grid CRS.
-\code{validation_target} records \code{within_domain} or \code{spatial_transfer}.
-Optional \code{projection_cores} sets the separate raster-stage core budget.
-For user-supplied rasters, set \code{layer_manifest} to a CSV with \code{layer},
-\code{path} and \code{scenario}, with one single-band raster per path. Leave
-\code{scenario} empty for baseline rows, and use
-scenario identifiers for replacement rows. Optional \code{role} declares the
-baseline predictor type. Supply \code{domain_mask} as a one-layer aligned
-raster. Coordinate CSVs use \code{lon} and \code{lat} in the mask CRS unless
-\code{occurrence_crs} is specified. \code{report_scenario} defaults to the last
-scenario in manifest order. \code{select_method} selects \code{vif}, \code{bic} or \code{full}.}
+\item{settings}{Named list: \code{domain} (\code{"custom_mask"}), \code{domain_mask} (path
+to a single-layer aligned study-domain raster; positive cells are active),
+\code{input_type} (\code{"coordinates"} or \code{"gbif"}), \code{models}, \code{cv_k}, \code{block_method}
+(\code{"auto"}, \code{"blockcv"}, or \code{"grid"}), \code{block_size}, \code{holdout_block_size},
+\code{background_points}, \code{thin_km}, \code{predictor_min_coverage}, \code{vif_threshold},
+\code{predictor_missing}, \code{resources}, \code{predictor_file}, \code{target_group_file},
+\code{projection_cores}, \code{validation_target} (\code{"within_domain"} or
+\code{"spatial_transfer"}), \code{layer_manifest} (CSV with \code{layer}, \code{path},
+\code{scenario}, and optional \code{role}), \code{report_scenario}, \code{occurrence_crs},
+\code{select_method}, \code{cor_threshold}, \code{select_preference}, and \code{basemap}
+(\code{"world"}, \code{"china"}, or \code{"none"}).}
 
 \item{run}{Execute preparation, fitting, projections and figures after checks.
 Default \code{FALSE} only indexes and checks physical inputs.}
@@ -64,10 +54,7 @@ input inventory without fitting; execution is opt-in. Current nonclimate
 predictors remain fixed in all future projections.
 }
 \details{
-The original case without a layer manifest uses CHELSA v2.1 ensemble-mean climate for SSP126,
-SSP370 and SSP585 in 2011-2040, 2041-2070 and 2071-2100, relative to
-1981-2010. Predictions at mean climate do not estimate GCM uncertainty.
-No occurrence labels or environmental measurements are manufactured.
-Existing helper scripts must match this installed version; settings and
-outputs are preserved. Source inputs are read only.
+Workflows use an explicit \code{layer_manifest} CSV and \code{domain_mask}
+raster; predictions use only observed occurrence/background locations and
+supplied raster layers. Source inputs are read only.
 }
