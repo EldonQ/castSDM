@@ -1,30 +1,24 @@
 # castSDM
 
-**Spatial Deconfounding for Causal Species Distribution Models.**
+**Counterfactual Environmental Explanation and Spatial Reliability for Species Distribution Models.**
 
-`castSDM` is a general-purpose, taxon- and region-agnostic SDM package pairing a lean, leak-free SDM backbone (`RF`, `MaxEnt`, `GAM`) with **Nonlinear Spatial+ Deconfounding** (`mgcv`-native; Dupont, Wood & Augustin 2022; Dupont & Augustin 2024; Gilbert et al. 2026).
+`castSDM` keeps the complete, leak-free standard SDM pipeline (`cast_select()`, `cast_fit()`, `cast_cv()`, `cast_evaluate()`, `cast_predict()`) intact while unifying **G-computation counterfactual environmental explanation** with **spatial-block repeated-refit and cross-engine response direction consistency** (`cast_explain()`, `cast_explain_raster()`).
 
-## Core Causal Innovation: `cast_deconfound()` (Nonlinear Spatial+)
+## Core Innovation: Unified Counterfactual Explanation & Spatial Reliability
 
-Correlative SDMs frequently mistake unmeasured smooth spatial processes (dispersal barriers, biogeographic history, sampling intensity) for environmental suitability, distorting nonlinear response curves and biasing climate-change projections. `castSDM` integrates one unified, wheel-reinvention-free spatial deconfounding workflow (`cast_deconfound()`, `predict()`, `cast_deconfound_raster()`, `plot()`):
+High predictive AUC does not guarantee reliable environmental-change explanations: across 43 real China species, high-AUC models can even flip predicted response directions across independent samples while single-fit confidence intervals and environmental-distance metrics fail to warn users. `castSDM` solves this directly inside the standard workflow:
 
-- **Causal Identifiability Diagnostic ($R^2_{\text{local}}$)**: Quantifies each predictor's local non-spatial variance share orthogonal to smooth geography and warns transparently when collinearity limits causal identifiability.
-- **Debiased Nonlinear Response Curves**: Residualizes penalized spline bases against a shared thin-plate spatial spline `s(lon, lat)` via `mgcv::smoothCon()` + `gam(..., paraPen = ...)` to recover unconfounded response curves with analytical 95% Bayesian confidence intervals.
-- **Decoupled Raster Mapping & Confounding Bias Contrast**: Analytically separates the unmeasured spatial confounder field $g(s)$, pure abiotic niche suitability, causal future-climate change, and naive-vs-causal projection bias across high-resolution GeoTIFFs.
-
-## Standard SDM Backbone & Interactive Explorer
-
-- **Preference-ordered collinearity & BIC screening** (`cast_select()`, Dormann et al. 2013; Benito 2024).
-- **Automatic nested spatial CV & AOA/MESS extrapolation diagnostics** (`cast_cv()`, `cast_evaluate()`, `cast_diagnose()`).
-- **Fast bounded-memory float32 ZSTD scenario engine** (`cast_compare()`, `cast_figures()`).
-- **Interactive Shiny Explorer** (`cast_app()`).
+- **Standard SDM Backbone Preserved**: Collinearity/BIC variable screening (`cast_select()`), density-adaptive spatial blocking & nested CV (`cast_cv()`), `RF` / `MaxEnt` / `GAM` fitting (`cast_fit()`), and MESS/AOA extrapolation diagnostics (`cast_predict()`).
+- **Site-Specific G-Computation (`cast_explain()`)**: Intervenes on target climate/environmental predictors at each site while holding remaining local conditions fixed, avoiding out-of-support synthetic combinations of traditional partial dependence plots (`PDP`).
+- **Spatial Response Direction Consistency**: Quantifies site-level and scenario-level response-direction reproducibility across spatial-block-stratified repeated refits and peer SDM engines (`RF`, `MaxEnt`, `GAM`), calibrating true out-of-sample direction agreement and flagging uncertain zones.
+- **Three Unified Core Map Outputs (`cast_explain_raster()` & `plot()`)**: Streams five-layer GeoTIFF outputs and renders triptych maps of **(1) environmental change**, **(2) G-computation suitability response**, and **(3) response direction consistency** (`reliable_increase` / `uncertain` / `reliable_decrease`).
 
 ## Core Workflow
 
 ```r
 library(castSDM)
 
-# 1. Leak-free spatial SDM training & validation
+# 1. Standard leak-free spatial SDM training & validation
 protocol <- cast_protocol(
   models = c("rf", "maxent", "gam"),
   select_method = "collinear_bic",
@@ -34,15 +28,15 @@ protocol <- cast_protocol(
 )
 run <- cast_run(species_data, protocol = protocol, output_dir = "results/training")
 
-# 2. Nonlinear Spatial+ Deconfounding & Identifiability Diagnostics
-dc <- cast_deconfound(run)
-plot(dc, type = "diagnostics")
-plot(dc, type = "curves")
+# 2. G-computation counterfactual explanation + repeated-refit reliability
+ex <- cast_explain(run, newdata = site_now, future_data = site_future, mode = "both")
+print(ex)
+plot(ex, type = "distribution")
 
-# 3. Stream deconfounded suitability & climate-change bias across rasters
-r_dc <- cast_deconfound_raster(dc, current_raster, future_raster,
-                               filename = "results/deconfounded.tif")
-plot(dc, type = "maps", raster = r_dc, basemap = "world")
+# 3. Stream & map the 3 core spatial outputs across high-resolution rasters
+r_ex <- cast_explain_raster(run, current_raster, future_raster,
+                            filename = "results/explain_triptych.tif")
+plot(r_ex, type = "triptych", basemap = "china")
 ```
 
 ## License

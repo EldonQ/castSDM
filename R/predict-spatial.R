@@ -152,12 +152,14 @@ cast_predict <- function(fit, new_data, models = NULL,
     data.frame(site = seq_len(nrow(new_data)))
   }
 
+  pred_coords <- if (has_coords) new_data[, c("lon", "lat"), drop = FALSE] else NULL
+
   for (mdl_name in mdl_names) {
     mdl_info <- fit$models[[mdl_name]]
     col_name <- paste0("HSS_", mdl_name)
 
     pred_df[[col_name]] <- tryCatch(
-      predict_single_model(mdl_info, X_raw),
+      predict_single_model(mdl_info, X_raw, coords = pred_coords),
       error = function(e) {
         cli::cli_warn("Prediction failed for {.val {mdl_name}}: {e$message}")
         rep(NA_real_, nrow(new_data))

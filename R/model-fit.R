@@ -11,7 +11,7 @@
 #' @param data A `data.frame` with `presence` column and predictor variables.
 #' @param screen A `cast_select` object from [cast_select()], or `NULL`.
 #' @param models Character vector. Models to fit: `"rf"`, `"maxent"`,
-#'   `"gam"`. Default all three.
+#'   `"gam"`, `"deconfound"`. Default `c("rf", "maxent", "gam")`.
 #' @param response Character. Response column name. Default `"presence"`.
 #' @param rf_ntree Integer. Number of RF trees. Default `500`.
 #' @param rf_mtry Integer. RF variables considered at each split. Default
@@ -61,6 +61,10 @@
 #'   [cast_compare()], argument `clamp`).
 #' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with cubic regression
 #'   splines (`bs = "cr"`, automatic thin-plate fallback for tied covariates).
+#'
+#' - **Deconfounded GAM (`"deconfound"`)**: Two-stage Nonlinear Spatial+
+#'   GAM ([cast_deconfound()]) isolating local environmental contrast from
+#'   unmeasured geographic confounding.
 #'
 #' ## Hyperparameter grids (`tune = TRUE`)
 #' Small default grids, informed by the reference SDM toolkits (biomod2,
@@ -148,6 +152,14 @@ cast_fit <- function(data,
        !is.finite(prevalence_target) ||
        prevalence_target <= 0 || prevalence_target >= 1)) {
     cli::cli_abort("{.arg prevalence_target} must be a single number in (0, 1), or NULL.")
+  }
+
+  # ---- Prepare X and Y ----------------------------------------------------
+  coords_df <- if (all(c("lon", "lat") %in% names(data))) {
+    c_df <- data[, c("lon", "lat"), drop = FALSE]
+    if (all(is.numeric(c_df$lon)) && all(is.numeric(c_df$lat))) c_df else NULL
+  } else {
+    NULL
   }
 
   # ---- Determine variables ------------------------------------------------
@@ -247,7 +259,8 @@ cast_fit <- function(data,
                       maxent_classes = p_me_classes,
                       maxent_regmult = p_me_regmult,
                       rf_mtry = p_rf_mtry,
-                      case_weights = case_weights, gam_backend = gam_backend),
+                      case_weights = case_weights, gam_backend = gam_backend,
+                      coords = coords_df),
         warning = function(w) {
           engine_warnings <<- unique(c(engine_warnings, conditionMessage(w)))
           invokeRestart("muffleWarning")
@@ -287,7 +300,7 @@ cast_fit <- function(data,
       info <- fitted_models[[mdl]]
       if (is.null(info$model)) next
       p_tr <- tryCatch(
-        predict_single_model(info, X_raw),
+        predict_single_model(info, X_raw, coords = coords_df),
         error = function(e) rep(NA_real_, nrow(X_raw))
       )
       b <- .cast_prevalence_offset(p_tr, case_weights, prevalence_target)
@@ -314,7 +327,8 @@ cast_fit <- function(data,
     cast_vars = cast_vars,
     env_vars  = env_vars,
     scaling   = list(means = X_means, sds = X_sds, impute = X_impute,
-                     reference = X_raw, response = Y, response_name = response,
+                     reference = X_raw, coords = coords_df,
+                     response = Y, response_name = response,
                      prevalence_target = prevalence_target),
     screen    = screen,
     calibration = calibration
@@ -388,7 +402,8 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
                              maxent_classes = NULL,
                              maxent_regmult = NULL,
                              rf_mtry = NULL,
-                             case_weights = NULL, gam_backend = "bam") {
+                             case_weights = NULL, gam_backend = "bam",
+                             coords = NULL) {
   switch(name,
     "rf" = {
       check_suggested("ranger", "for Random Forest")
@@ -450,6 +465,20 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
           if (gam_backend == "bam") "discrete fREML" else "REML"),
         backend = gam_backend, fitted_formula = paste(deparse(f), collapse = " "),
         num_threads = if (gam_backend == "bam") as.integer(num_threads) else 1L)
+    },
+    "deconfound" = {
+      check_suggested("mgcv", "for Deconfounded GAM")
+      if (is.null(coords) || !all(c("lon", "lat") %in% names(coords))) {
+        cli::cli_abort("Model {.val deconfound} requires finite {.val lon} and {.val lat} columns in {.arg data}.")
+      }
+      df_dc <- cbind(coords[, c("lon", "lat"), drop = FALSE], presence = Y, X)
+      m <- cast_deconfound(
+        df_dc, covariates = colnames(X), response = "presence",
+        coords = c("lon", "lat"), fit_naive = FALSE, verbose = FALSE
+      )
+      list(type = "traditional", model = m, name = "deconfound",
+        fit_policy = "two-stage spatial+ binomial GAM (mgcv)",
+        backend = "mgcv_spatial_plus", num_threads = 1L)
     }
   )
 }
@@ -652,8 +681,8 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
       num_threads = info$num_threads %||% NA_integer_,
       n_predictors = length(fit$env_vars),
       n_features = info$n_features %||% NA_integer_,
-      n_coefficients = if (name == "gam") length(stats::coef(info$model)) else NA_integer_,
-      converged = if (name == "gam") isTRUE(info$model$converged) else NA,
+      n_coefficients = if (name == "gam") length(stats::coef(info$model)) else if (name == "deconfound") length(stats::coef(info$model$fit)) else NA_integer_,
+      converged = if (name == "gam") isTRUE(info$model$converged) else if (name == "deconfound") isTRUE(info$model$fit$converged) else NA,
       n_active_features = info$n_active_features %||% NA_integer_,
       warnings = paste(info$warnings, collapse = "; "), stringsAsFactors = FALSE)
   }))

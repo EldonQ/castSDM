@@ -4,11 +4,11 @@
 \name{castSDM-package}
 \alias{castSDM}
 \alias{castSDM-package}
-\title{castSDM: Spatial Deconfounding for Causal Species Distribution Models}
+\title{castSDM: Counterfactual Explanation and Spatial Reliability for Species Distribution Models}
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-General-purpose species distribution modeling toolkit pairing a lean, leak-free spatial SDM backbone (RF, MaxEnt, GAM) with mgcv-native Nonlinear Spatial+ spatial deconfounding (Dupont, Wood & Augustin 2022; Dupont & Augustin 2024) to separate unmeasured spatial confounding from causal environmental niche responses, quantify local identifiability (R2_local), and expose climate-projection confounding bias across high- resolution rasters. Includes preference-ordered collinearity screening, nested spatial CV, bounded-memory float32 ZSTD raster streaming, publication cartography, and an interactive Shiny explorer.
+General-purpose species distribution modeling toolkit pairing a standard, leak-free spatial SDM backbone (collinear/BIC screening, spatial blocking, nested spatial CV, RF, MaxEnt, GAM) with unified G-computation counterfactual environmental explanation and spatial explanation reliability diagnostics via spatial-block repeated refitting and cross-engine response direction consistency. Streams three core spatial outputs (environmental change, suitability response, and response direction consistency maps) across high-resolution rasters, alongside optional Nonlinear Spatial+ diagnostics and an interactive Shiny explorer.
 }
 \seealso{
 Useful links:

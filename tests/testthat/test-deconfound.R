@@ -136,3 +136,72 @@ test_that("cast_deconfound validates inputs cleanly", {
   expect_error(cast_deconfound(df, covariates = "x"), "contain both 0 and 1")
   expect_error(cast_deconfound(df, covariates = "missing_col"), "must name valid")
 })
+
+test_that("deconfound integrates natively into cast_fit, cast_cv, cast_evaluate, cast_predict and cast_run", {
+  skip_if_not_installed("mgcv")
+  skip_if_not_installed("pROC")
+  skip_if_not_installed("terra")
+  set.seed(2026)
+  n <- 360L
+  lon <- stats::runif(n, 0, 10)
+  lat <- stats::runif(n, 0, 10)
+  u <- 1.4 * sin(0.7 * lon) + 1.1 * cos(0.6 * lat)
+  x1 <- 0.7 * u + stats::rnorm(n, sd = 0.8)
+  x2 <- stats::rnorm(n, sd = 1.0)
+  eta <- -0.2 + 0.8 * x1 - 0.5 * x1^2 + 0.6 * x2 + 1.2 * u
+  y <- stats::rbinom(n, 1L, stats::plogis(eta))
+  df <- data.frame(lon = lon, lat = lat, presence = y, x1 = x1, x2 = x2)
+
+  # 1. cast_fit + cast_evaluate + cast_predict
+  tr <- df[1:260, ]
+  te <- df[261:360, ]
+  fit <- cast_fit(tr, models = c("gam", "deconfound"), gam_backend = "gam", verbose = FALSE)
+  expect_true("deconfound" %in% names(fit$models))
+  ev <- cast_evaluate(fit, te)
+  expect_true(all(c("gam", "deconfound") %in% ev$metrics$model))
+  expect_true(all(is.finite(ev$metrics$auc_mean)))
+  expect_true(all(is.finite(ev$metrics$brier_mean)))
+
+  pr <- cast_predict(fit, te)
+  expect_true("HSS_deconfound" %in% names(pr$predictions))
+  expect_true(all(is.finite(pr$predictions$HSS_deconfound)))
+  expect_true(all(pr$predictions$HSS_deconfound > 0 & pr$predictions$HSS_deconfound < 1))
+
+  # 2. cast_cv with deconfound as first-class engine
+  cv <- cast_cv(
+    df, k = 3L, models = c("gam", "deconfound"),
+    block_method = "grid", gam_backend = "gam", aoa = FALSE, verbose = FALSE
+  )
+  expect_true(isTRUE(cv$complete))
+  expect_true("deconfound" %in% names(cv$thresholds))
+  expect_true("HSS_deconfound" %in% names(cv$oof))
+  expect_true(all(is.finite(cv$oof$HSS_deconfound)))
+
+  # 3. Unified cast_run() pipeline including deconfound -> cast_deconfound_raster(run)
+  proto <- cast_protocol(
+    models = c("gam", "deconfound"),
+    select_method = "full",
+    cv_k = 3L,
+    block_method = "grid",
+    holdout_blocks = 8L,
+    gam_backend = "gam",
+    ensemble_min_score = 0.2,
+    aoa = FALSE,
+    seed = 77L
+  )
+  run <- cast_run(df, protocol = proto, verbose = FALSE)
+  expect_s3_class(run$deconfound, "cast_deconfound")
+  expect_true("deconfound" %in% run$eval$metrics$model)
+  expect_identical(cast_deconfound(run)$max_ident_err, run$deconfound$max_ident_err)
+
+  r_cur <- terra::rast(nrows = 10L, ncols = 10L, xmin = 0, xmax = 10, ymin = 0, ymax = 10, crs = "EPSG:4326")
+  terra::values(r_cur) <- stats::rnorm(100)
+  r_cur2 <- r_cur; terra::values(r_cur2) <- stats::rnorm(100)
+  stack_cur <- c(r_cur, r_cur2); names(stack_cur) <- c("x1", "x2")
+  stack_fut <- stack_cur; terra::values(stack_fut[["x1"]]) <- terra::values(stack_fut[["x1"]]) + 0.5
+  out_tif <- tempfile(fileext = ".tif")
+  dc_r <- cast_deconfound_raster(run, stack_cur, stack_fut, filename = out_tif, verbose = FALSE)
+  expect_s4_class(dc_r, "SpatRaster")
+  expect_equal(names(dc_r), c("g_confounder", "suitability_env", "suitability_full",
+                              "delta_causal", "delta_env", "delta_naive", "confounding_bias"))
+})

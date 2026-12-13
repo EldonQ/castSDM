@@ -28,7 +28,7 @@ cast_fit(
 \item{screen}{A \code{cast_select} object from \code{\link[=cast_select]{cast_select()}}, or \code{NULL}.}
 
 \item{models}{Character vector. Models to fit: \code{"rf"}, \code{"maxent"},
-\code{"gam"}. Default all three.}
+\code{"gam"}, \code{"deconfound"}. Default \code{c("rf", "maxent", "gam")}.}
 
 \item{response}{Character. Response column name. Default \code{"presence"}.}
 
@@ -99,6 +99,9 @@ package-level decision (see \code{\link[=cast_predict]{cast_predict()}} and
 \code{\link[=cast_compare]{cast_compare()}}, argument \code{clamp}).
 \item \strong{GAM}: \code{\link[mgcv:bam]{mgcv::bam()}} (default) or \code{\link[mgcv:gam]{mgcv::gam()}} with cubic regression
 splines (\code{bs = "cr"}, automatic thin-plate fallback for tied covariates).
+\item \strong{Deconfounded GAM (\code{"deconfound"})}: Two-stage Nonlinear Spatial+
+GAM (\code{\link[=cast_deconfound]{cast_deconfound()}}) isolating local environmental contrast from
+unmeasured geographic confounding.
 }
 }
 

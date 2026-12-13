@@ -20,8 +20,8 @@
 #' calibration. `clamp = TRUE` caps predictors to their training range.
 #' MESS, support and AOA remain distinct diagnostics.
 #'
-#' @param models Engines to fit: any of `"rf"`, `"maxent"`, `"gam"`.
-#'   Default all three.
+#' @param models Engines to fit: any of `"rf"`, `"maxent"`, `"gam"`,
+#'   `"deconfound"`. Default `c("rf", "maxent", "gam")`.
 #' @param train_fraction Hold-out fraction rule: fraction of rows assigned
 #'   to the training split (spatial block split). Default `0.7`.
 #' @param select_method `"collinear"` (default, preference-ordered correlation +

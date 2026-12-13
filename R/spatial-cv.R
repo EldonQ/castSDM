@@ -341,8 +341,9 @@ cast_cv <- function(data,
       x_test <- .cast_impute(x_test, fit$scaling$impute)
       if (clamp && !is.null(fit$scaling$reference))
         x_test <- .cast_clamp(x_test, fit$scaling$reference)
+      test_coords <- if (all(c("lon", "lat") %in% names(test))) test[, c("lon", "lat"), drop = FALSE] else NULL
       pair <- tryCatch(
-        predict_single_model(info, x_test, output = "both"),
+        predict_single_model(info, x_test, output = "both", coords = test_coords),
         error = function(e) {
           # A silent NA vector here used to flow straight into the OOF
           # surface and then into the ensemble threshold, so a model that
@@ -1184,8 +1185,9 @@ make_spatial_folds <- function(lon, lat, k,
       x_test <- .cast_impute(x_test, fit$scaling$impute)
       if (isTRUE(s$clamp) && !is.null(fit$scaling$reference))
         x_test <- .cast_clamp(x_test, fit$scaling$reference)
+      test_coords <- if (all(c("lon", "lat") %in% names(test))) test[, c("lon", "lat"), drop = FALSE] else NULL
       pair <- tryCatch(
-        predict_single_model(info, x_test, output = "both"),
+        predict_single_model(info, x_test, output = "both", coords = test_coords),
         error = function(e) {
           warning(sprintf("Prediction failed in fold %d for %s: %s", fold_i, mdl, conditionMessage(e)))
           list(score = rep(NA_real_, nrow(test)), native = rep(NA_real_, nrow(test)))

@@ -70,6 +70,13 @@ cast_deconfound <- function(data,
   check_suggested("mgcv", "for Nonlinear Spatial+ deconfounding in cast_deconfound()")
 
   if (inherits(data, "cast_result")) {
+    if (inherits(data$deconfound, "cast_deconfound") &&
+        is.null(covariates) &&
+        identical(as.logical(fit_naive), !is.null(data$deconfound$naive_fit)) &&
+        identical(as.integer(k_x), as.integer(data$deconfound$k_x)) &&
+        identical(as.integer(k_s), as.integer(data$deconfound$k_s))) {
+      return(data$deconfound)
+    }
     df <- NULL
     if (is.data.frame(data$data)) {
       df <- data$data
@@ -573,8 +580,13 @@ cast_deconfound_raster <- function(object,
                                    overwrite = TRUE,
                                    verbose = TRUE) {
   check_suggested("terra", "for raster projection in cast_deconfound_raster()")
+  if (inherits(object, "cast_result")) {
+    object <- object$deconfound %||%
+      object$fit_full$models$deconfound$model %||%
+      object$fit$models$deconfound$model
+  }
   if (!inherits(object, "cast_deconfound")) {
-    cli::cli_abort("{.arg object} must be a {.cls cast_deconfound} object.")
+    cli::cli_abort("{.arg object} must be a {.cls cast_deconfound} object (or a {.cls cast_result} fitted with {.val deconfound}).")
   }
   if (is.character(current)) current <- terra::rast(current)
   if (!inherits(current, "SpatRaster")) cli::cli_abort("{.arg current} must be a SpatRaster.")

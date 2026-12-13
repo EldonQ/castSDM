@@ -74,7 +74,8 @@
 #'   order. Future values must cover every eligible candidate, not just the
 #'   final selection, so fold-specific climate predictors are changed correctly.
 #' @seealso [cast_protocol()], [cast_select()], [cast_cv()],
-#'   [cast_evaluate()], [cast_compare()], [cast_deconfound()], [cast_report_odmap()]
+#'   [cast_evaluate()], [cast_explain()], [cast_explain_raster()],
+#'   [cast_compare()], [cast_deconfound()], [cast_report_odmap()]
 #' @export
 cast_run <- function(species_data,
                      env_data = NULL,
@@ -433,6 +434,27 @@ cast_run <- function(species_data,
   )
   keep_cols <- intersect(c("lon", "lat", "presence", screen$selected), names(species_data))
   result$data <- species_data[, keep_cols, drop = FALSE]
+  if ("deconfound" %in% names(fit_full$models) &&
+      all(c("lon", "lat") %in% names(species_data))) {
+    dc_full <- tryCatch(
+      cast_deconfound(
+        species_data,
+        covariates = screen$selected,
+        response = "presence",
+        coords = c("lon", "lat"),
+        fit_naive = TRUE,
+        verbose = FALSE
+      ),
+      error = function(e) NULL
+    )
+    if (!is.null(dc_full)) {
+      result$deconfound <- dc_full
+      if (!is.null(out)) {
+        utils::write.csv(dc_full$diagnostics,
+          file.path(out$tables, "deconfound_diagnostics.csv"), row.names = FALSE)
+      }
+    }
+  }
   result["spatial_baseline"] <- list(.cast_spatial_baseline(split, protocol$coords_crs))
   result$diagnostics <- cast_diagnose(result,
     output_dir = if (!is.null(out)) file.path(output_dir, "diagnostics"))

@@ -85,6 +85,12 @@ cast_evaluate <- function(fit, test_data, response = "presence",
   if (clamp && !is.null(fit$scaling$reference))
     X_test_raw <- .cast_clamp(X_test_raw, fit$scaling$reference)
 
+  test_coords <- if (all(c("lon", "lat") %in% names(test_data))) {
+    test_data[, c("lon", "lat"), drop = FALSE]
+  } else {
+    NULL
+  }
+
   results <- list()
   predictions <- data.frame(obs = Y_test)
   native_predictions <- data.frame(obs = Y_test)
@@ -96,7 +102,7 @@ cast_evaluate <- function(fit, test_data, response = "presence",
     mdl_info <- fit$models[[mdl_name]]
 
     pair <- tryCatch(
-      predict_single_model(mdl_info, X_test_raw, output = "both"),
+      predict_single_model(mdl_info, X_test_raw, output = "both", coords = test_coords),
       error = function(e) list(score = rep(NA_real_, nrow(test_data)),
                               native = rep(NA_real_, nrow(test_data)))
     )
@@ -118,7 +124,7 @@ cast_evaluate <- function(fit, test_data, response = "presence",
       train_ref <- fit$scaling$reference
       if (!is.null(y_train) && !is.null(train_ref) &&
           length(y_train) == nrow(train_ref)) {
-        p_train <- tryCatch(predict_single_model(mdl_info, train_ref),
+        p_train <- tryCatch(predict_single_model(mdl_info, train_ref, coords = fit$scaling$coords),
                             error = function(e) rep(NA_real_, length(y_train)))
         threshold <- tryCatch(cast_threshold(p_train, y_train,
           method = threshold_method), error = function(e) NA_real_)
@@ -185,7 +191,8 @@ cast_evaluate <- function(fit, test_data, response = "presence",
 #' @keywords internal
 #' @noRd
 predict_single_model <- function(mdl_info, X_raw, clamp = FALSE,
-                                 output = c("score", "native", "both"), reference = NULL) {
+                                 output = c("score", "native", "both"), reference = NULL,
+                                 coords = NULL) {
   output <- match.arg(output)
   # Every engine receives the same raw-input policy. Native maxnet clamping
   # also clips feature values and is deliberately disabled below.
@@ -221,6 +228,13 @@ predict_single_model <- function(mdl_info, X_raw, clamp = FALSE,
     .cast_predict_maxent(mdl_info$model, X_raw)
   } else if (nm == "gam") {
     as.numeric(.cast_predict_gam(mdl_info$model, X_raw))
+  } else if (nm == "deconfound") {
+    if (!is.null(coords) && all(c("lon", "lat") %in% names(coords))) {
+      nd <- cbind(coords[, c("lon", "lat"), drop = FALSE], X_raw)
+      as.numeric(predict.cast_deconfound(mdl_info$model, newdata = nd, type = "full"))
+    } else {
+      as.numeric(predict.cast_deconfound(mdl_info$model, newdata = X_raw, type = "env"))
+    }
   } else {
     rep(NA_real_, nrow(X_raw))
   }
