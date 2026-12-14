@@ -9,9 +9,23 @@
 #' @keywords internal
 #' @noRd
 .cast_predict_link_and_prob <- function(mdl_info, X_raw, coords = NULL) {
+  nm <- mdl_info$name %||% ""
+  if (identical(nm, "smooth")) {
+    m_list <- mdl_info$members
+    if (!length(m_list)) {
+      return(list(prob = rep(NA_real_, nrow(X_raw)), link = rep(NA_real_, nrow(X_raw))))
+    }
+    p_mat <- do.call(cbind, lapply(m_list, function(m) {
+      as.numeric(predict_single_model(m, X_raw, coords = coords))
+    }))
+    prob <- rowMeans(p_mat, na.rm = TRUE)
+    prob[!is.finite(prob)] <- NA_real_
+    link <- stats::qlogis(pmin(pmax(prob, 1e-12), 1 - 1e-12))
+    return(list(prob = prob, link = link))
+  }
+
   prob <- as.numeric(predict_single_model(mdl_info, X_raw, coords = coords))
   offset <- mdl_info$offset %||% 0
-  nm <- mdl_info$name %||% ""
 
   link <- if (is.null(mdl_info$model)) {
     rep(NA_real_, nrow(X_raw))
@@ -109,6 +123,29 @@
                                  response,
                                  seed,
                                  gam_backend = NULL) {
+  if (identical(model_name, "smooth")) {
+    sm_engines <- c("gam", "maxent", "glm")
+    members <- list()
+    for (sm in sm_engines) {
+      pkg <- .cast_engine_package(sm)
+      if (!is.null(pkg) && !requireNamespace(pkg, quietly = TRUE)) next
+      sm_info <- .cast_resolve_engine(
+        fit, data, sm, fixed_screen, response, seed,
+        gam_backend = if (identical(sm, "gam")) gam_backend else NULL
+      )
+      if (!is.null(sm_info) && !is.null(sm_info$model)) {
+        members[[sm]] <- sm_info
+      }
+    }
+    if (!length(members)) return(NULL)
+    return(list(
+      name = "smooth",
+      model = members,
+      members = members,
+      backend = gam_backend %||% fit$models$gam$backend %||% "bam"
+    ))
+  }
+
   info <- fit$models[[model_name]]
   if (!is.null(info) && !is.null(info$model)) return(info)
 
@@ -145,6 +182,31 @@
     subsample_frac = subsample_frac, seed = seed, response = response
   )
   boot_list <- list()
+  if (identical(model, "smooth")) {
+    sm_engines <- Filter(function(sm) {
+      pkg <- .cast_engine_package(sm)
+      is.null(pkg) || requireNamespace(pkg, quietly = TRUE)
+    }, c("gam", "maxent", "glm"))
+    for (b in seq_along(sub_idx)) {
+      sub_df <- data[sub_idx[[b]], , drop = FALSE]
+      fb <- tryCatch(
+        cast_fit(sub_df, screen = fixed_screen, models = sm_engines, response = response,
+                 gam_backend = gam_backend, seed = as.integer(seed) + b, verbose = FALSE),
+        error = function(e) NULL
+      )
+      if (is.null(fb)) next
+      members <- Filter(function(m) !is.null(m) && !is.null(m$model), fb$models[sm_engines])
+      if (length(members) > 0L) {
+        boot_list[[length(boot_list) + 1L]] <- list(
+          name = "smooth",
+          model = members,
+          members = members
+        )
+      }
+    }
+    return(boot_list)
+  }
+
   for (b in seq_along(sub_idx)) {
     sub_df <- data[sub_idx[[b]], , drop = FALSE]
     fb <- tryCatch(
@@ -278,8 +340,9 @@
 #' @noRd
 .cast_prepare_explain <- function(object,
                                   data = NULL,
-                                  model = "gam",
-                                  peer_models = c("maxent", "rf", "glm", "gbm"),
+                                  model = "smooth",
+                                  peer_models = c("maxent", "glm"),
+                                  peer_weight = 0.30,
                                   n_boot = 20L,
                                   folds = NULL,
                                   subsample_frac = 0.80,
@@ -298,8 +361,17 @@
   if (is.null(fit) || !inherits(fit, "cast_fit")) {
     cli::cli_abort("No valid {.cls cast_fit} found in {.arg object}.")
   }
+  if (!is.numeric(peer_weight) || length(peer_weight) != 1L ||
+      !is.finite(peer_weight) || peer_weight < 0 || peer_weight > 1) {
+    cli::cli_abort("{.arg peer_weight} must be a numeric scalar in [0, 1].")
+  }
   model <- tolower(as.character(model)[1L])
-  peer_models <- setdiff(unique(tolower(as.character(peer_models))), model)
+  raw_peers <- unique(tolower(as.character(peer_models)))
+  peer_models <- if (identical(model, "smooth")) {
+    if (length(raw_peers)) unique(c("gam", raw_peers)) else character()
+  } else {
+    setdiff(raw_peers, model)
+  }
   env_vars <- fit$env_vars
   response <- "presence"
 
@@ -322,7 +394,7 @@
   gam_bk <- fit$models$gam$backend %||% "bam"
   primary_info <- .cast_resolve_engine(
     fit, data, model, fixed_screen, response, seed,
-    gam_backend = if (identical(model, "gam")) gam_bk else NULL
+    gam_backend = if (model %in% c("gam", "smooth")) gam_bk else NULL
   )
   if (is.null(primary_info) || is.null(primary_info$model)) {
     cli::cli_abort("Primary model {.val {model}} could not be resolved or fitted.")
@@ -330,9 +402,16 @@
 
   peer_list <- list()
   for (pm in peer_models) {
+    if (identical(model, "smooth") && !is.null(primary_info$members[[pm]])) {
+      peer_list[[pm]] <- primary_info$members[[pm]]
+      next
+    }
     pkg <- .cast_engine_package(pm)
     if (!is.null(pkg) && !requireNamespace(pkg, quietly = TRUE)) next
-    p_info <- .cast_resolve_engine(fit, data, pm, fixed_screen, response, seed)
+    p_info <- .cast_resolve_engine(
+      fit, data, pm, fixed_screen, response, seed,
+      gam_backend = if (identical(pm, "gam")) gam_bk else NULL
+    )
     if (!is.null(p_info) && !is.null(p_info$model)) {
       peer_list[[pm]] <- p_info
     }
@@ -349,7 +428,7 @@
   if (isTRUE(verbose)) {
     peer_txt <- if (length(peer_list)) paste(names(peer_list), collapse = ", ") else "none"
     cli::cli_inform(
-      "Explanation ensemble ready: primary={.val {model}}, refits={length(boot_list)}/{n_boot}, peers={length(peer_list)} ({peer_txt})."
+      "Explanation ensemble ready: primary={.val {model}}, refits={length(boot_list)}/{n_boot}, peers={length(peer_list)} ({peer_txt}), peer_weight={round(peer_weight, 2)}."
     )
   }
 
@@ -360,6 +439,7 @@
     primary_info = primary_info,
     boot_list = boot_list,
     peer_list = peer_list,
+    peer_weight = as.numeric(peer_weight),
     n_boot = n_boot
   )
 }
@@ -413,8 +493,9 @@
   peer_vote <- .cast_vote_ensemble(ens$peer_list, b_peer, X_cf, coords, s_prim, compute_means = FALSE)
   engine_cons <- peer_vote$consistency
 
+  pw <- ens$peer_weight %||% 0.30
   unified_cons <- if (length(b_boot) > 0L && length(b_peer) > 0L) {
-    0.5 * resample_cons + 0.5 * engine_cons
+    (1 - pw) * resample_cons + pw * engine_cons
   } else if (length(b_boot) > 0L) {
     resample_cons
   } else {
@@ -456,10 +537,17 @@
 #'   variables shared by `fit$env_vars` and `names(future_data)`.
 #' @param data Optional training `data.frame`. Required when `object` is a
 #'   `cast_fit`; automatically taken from `object$data` for `cast_result`.
-#' @param model Character. Primary SDM engine to explain (`"gam"`, `"maxent"`,
-#'   `"rf"`, `"glm"`, `"gbm"`). Default `"gam"`.
-#' @param peer_models Character vector of peer engines used for cross-engine
-#'   direction consistency. Default `c("maxent", "rf", "glm", "gbm")`.
+#' @param model Character. Primary SDM engine or smooth ensemble to explain:
+#'   `"smooth"` (default equal-weight continuous smooth ensemble across `"gam"`,
+#'   `"maxent"`, and `"glm"`), or a single fitted engine (`"gam"`, `"maxent"`,
+#'   `"rf"`, `"glm"`, `"gbm"`).
+#' @param peer_models Character vector of continuous peer engines used for
+#'   cross-engine direction consistency. Default `c("maxent", "glm")`. When
+#'   `model = "smooth"`, constituent smooth engines (`"gam"`, `"maxent"`,
+#'   `"glm"`) vote together against the ensemble shift.
+#' @param peer_weight Numeric in `[0, 1]`. Weight assigned to cross-engine peer
+#'   agreement relative to spatial-block resampling agreement (`1 - peer_weight`).
+#'   Default `0.30`.
 #' @param mode One of `"joint"` (intervene on all `vars` simultaneously),
 #'   `"single"` (each predictor separately), or `"both"` (each predictor plus
 #'   joint when `length(vars) > 1`). Default `"joint"`.
@@ -497,8 +585,9 @@ cast_explain <- function(object,
                          future_data,
                          vars = NULL,
                          data = NULL,
-                         model = "gam",
-                         peer_models = c("maxent", "rf", "glm", "gbm"),
+                         model = "smooth",
+                         peer_models = c("maxent", "glm"),
+                         peer_weight = 0.30,
                          mode = c("joint", "single", "both"),
                          n_boot = 20L,
                          folds = NULL,
@@ -514,8 +603,8 @@ cast_explain <- function(object,
 
   ens <- .cast_prepare_explain(
     object = object, data = data, model = model, peer_models = peer_models,
-    n_boot = n_boot, folds = folds, subsample_frac = subsample_frac,
-    seed = seed, verbose = verbose
+    peer_weight = peer_weight, n_boot = n_boot, folds = folds,
+    subsample_frac = subsample_frac, seed = seed, verbose = verbose
   )
 
   vars <- if (is.null(vars)) intersect(ens$env_vars, names(future_data)) else as.character(vars)
@@ -602,6 +691,7 @@ cast_explain <- function(object,
       summary = do.call(rbind, unname(sum_rows)),
       model = ens$primary_model,
       peer_models = names(ens$peer_list),
+      peer_weight = ens$peer_weight,
       vars = vars,
       threshold = threshold,
       n_boot = ens$n_boot,
@@ -645,8 +735,9 @@ cast_explain_raster <- function(object,
                                 future_raster,
                                 vars = NULL,
                                 data = NULL,
-                                model = "gam",
-                                peer_models = c("maxent", "rf", "glm", "gbm"),
+                                model = "smooth",
+                                peer_models = c("maxent", "glm"),
+                                peer_weight = 0.30,
                                 n_boot = 20L,
                                 folds = NULL,
                                 threshold = 0.80,
@@ -661,8 +752,8 @@ cast_explain_raster <- function(object,
   check_suggested("terra", "for raster counterfactual mapping in cast_explain_raster()")
   ens <- .cast_prepare_explain(
     object = object, data = data, model = model, peer_models = peer_models,
-    n_boot = n_boot, folds = folds, subsample_frac = subsample_frac,
-    seed = seed, verbose = verbose
+    peer_weight = peer_weight, n_boot = n_boot, folds = folds,
+    subsample_frac = subsample_frac, seed = seed, verbose = verbose
   )
   rv <- .cast_validate_explain_rasters(
     current_raster = current_raster, future_raster = future_raster,
@@ -773,7 +864,8 @@ cast_explain_raster <- function(object,
       env_change_var = env_change_var,
       threshold = threshold,
       model = ens$primary_model,
-      peer_models = names(ens$peer_list)
+      peer_models = names(ens$peer_list),
+      peer_weight = ens$peer_weight
     ),
     class = "cast_explanation_raster"
   )

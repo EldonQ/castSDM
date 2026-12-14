@@ -21,9 +21,9 @@ knitr::opts_chunk$set(
 
 `castSDM` pairs a leak-free, four-stage species distribution modeling (SDM)
 backbone (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level counterfactual climate
-attribution** (`cast_explain()`, `cast_explain_raster()`) via G-computation and
-**training-only model-consensus uncertainty zoning** (20 spatial-block resamples
-paired with 4 peer algorithms). Rather than replacing
+attribution** (`cast_explain()`, `cast_explain_raster()`) via continuous smooth G-computation
+(`GAM + MaxEnt + GLM`) and **training-only smooth-peer consensus uncertainty zoning**
+(20 spatial-block resamples weighted `0.70` paired with smooth peer voting weighted `0.30`). Rather than replacing
 standard SDM screening, cross-validation, and scenario projection, `castSDM`
 sits cleanly downstream to isolate single- and joint-driver suitability shifts
 under each site's observed non-climate habitat and flag zones where response
@@ -97,8 +97,8 @@ ex_pt <- cast_explain(
   future_data = site_fut,
   vars = clim_vars,
   data = train_df,
-  model = "gam",
-  peer_models = c("maxent", "rf", "glm", "gbm"),
+  model = "smooth",
+  peer_models = c("maxent", "glm"),
   folds = fold_tr,
   mode = "both",
   n_boot = 6L,
@@ -124,8 +124,8 @@ r_ex <- cast_explain_raster(
   future_raster = future_r[[clim_vars]],
   vars = clim_vars,
   data = train_df,
-  model = "gam",
-  peer_models = c("maxent", "rf", "glm", "gbm"),
+  model = "smooth",
+  peer_models = c("maxent", "glm"),
   folds = fold_tr,
   n_boot = 6L,
   threshold = 0.80,

@@ -1,3 +1,13 @@
+# castSDM 0.83.0
+
+- **Continuous Smooth Counterfactual Attribution & 0.70/0.30 Smooth Consensus**:
+  Updated `cast_explain()` and `cast_explain_raster()` defaults to use the
+  continuous smooth ensemble (`model = "smooth"`, equal-weight `GAM + MaxEnt + GLM`)
+  with continuous smooth peers (`peer_models = c("maxent", "glm")`, excluding
+  step-function tree noise from `RF` and `GBM`) and empirical consensus
+  weighting (`peer_weight = 0.30`, giving `0.70 * resample + 0.30 * peer` for
+  strictly monotonic 7-bin calibration and superior early-warning ROC-AUC).
+
 # castSDM 0.82.0
 
 - **Five Modeling Engines & 4-Peer Consensus Zoning**: Registered quadratic

@@ -4,9 +4,10 @@
 #' @section Overview:
 #' \pkg{castSDM} is a general-purpose, taxon- and region-agnostic species
 #' distribution modeling toolkit pairing a leak-free spatial SDM backbone
-#' (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level counterfactual climate
-#' attribution** (G-computation) and **training-only model-consensus uncertainty
-#' zoning** via [cast_explain()] and [cast_explain_raster()].
+#' (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level smooth counterfactual climate
+#' attribution** (G-computation across `GAM + MaxEnt + GLM`) and **training-only
+#' smooth-peer consensus uncertainty zoning** (`0.70` resampling + `0.30` smooth
+#' peer voting) via [cast_explain()] and [cast_explain_raster()].
 #'
 #' @section Quick Start:
 #' ```

@@ -2,14 +2,14 @@
 
 <!-- badges: start -->
 [![R-CMD-check](https://github.com/EldonQ/castSDM/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/EldonQ/castSDM/actions/workflows/R-CMD-check.yaml)
-[![Version](https://img.shields.io/badge/version-0.82.0-0F4D92.svg)](DESCRIPTION)
+[![Version](https://img.shields.io/badge/version-0.83.0-0F4D92.svg)](DESCRIPTION)
 [![R >= 4.1.0](https://img.shields.io/badge/R-%E2%89%A5%204.1.0-2A9D8F.svg)](https://www.r-project.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-334155.svg)](https://www.gnu.org/licenses/gpl-3.0)
 <!-- badges: end -->
 
 **Site-Level Counterfactual Climate Attribution and Multi-Model Consensus Reliability for Species Distribution Models.**
 
-`castSDM` preserves a leak-free, standard species distribution modeling (SDM) backbone across five built-in engines (`GAM`, `MaxEnt`, `Random Forest`, `GLM`, and `GBM`) while attaching two intuitive downstream modules (`cast_explain()`, `cast_explain_raster()`): **site-level counterfactual climate attribution via G-computation** (holding local non-climate terrain, hydrology, soil, and land-cover covariates fixed in place) and **training-only 4-peer consensus uncertainty zoning** (`20` spatial-block-stratified GAM resamples combined with cross-engine voting across `MaxEnt`, `RF`, `GLM`, and `GBM`).
+`castSDM` preserves a leak-free, standard species distribution modeling (SDM) backbone across five built-in engines (`GAM`, `MaxEnt`, `Random Forest`, `GLM`, and `GBM`) while attaching two intuitive downstream modules (`cast_explain()`, `cast_explain_raster()`): **site-level counterfactual climate attribution via a continuous smooth ensemble (`model = "smooth"`, equal-weight `GAM + MaxEnt + GLM`)** (holding local non-climate terrain, hydrology, soil, and land-cover covariates fixed in place) and **tree-noise-free smooth-peer consensus reliability zoning** (`0.70 ×` `20` spatial-block-stratified resamples `+ 0.30 ×` continuous smooth-peer voting across `MaxEnt` and `GLM`, or all three smooth members under `"smooth"`).
 
 ---
 
@@ -17,9 +17,9 @@
 
 High holdout AUC on contemporary occurrence data shows that a model discriminates suitable from unsuitable habitat, but standard workflows leave three practical gaps during climate-change interpretation:
 
-- **Tree ensembles (`RF` / `GBM`) and global `PDP` fail site-level climate attribution**: Despite achieving `0.984–0.985` spatial holdout AUC across `300` real species, step-function `Random Forest` (`ρ = 0.256` virtual, `0.360` real) and `GBM` (`ρ = 0.330` virtual, `0.342` real) fragment counterfactual response gradients, while global Partial Dependence Plots (`PDP`) average out local non-climate context (`p = 2.0e-22` higher MAE across `293` climate-active species).
-- **Local linear slopes (`s(1 - s)`) struggle across nonlinear thresholds**: First-order derivatives miss probability saturation and unimodal response turnarounds under multi-driver future shifts (`virtual ρ = 0.632` vs. `castSDM 0.747`; higher real-species MAE, `p = 0.013`).
-- **Extrapolation surfaces (`MESS` / `AOA`) and `biomod2` ensemble SD miss directional flips**: Across both `20` virtual species and `300` real species, distance-based applicability masks (`MESS > 0`, Meyer–Pebesma `AOA`) and ensemble spread (`biomod2 EnsSD`) show near-random early warning for response-sign reversals (`virtual ROC-AUC 0.445–0.564`; `real 0.534–0.579`), whereas `castSDM` 4-peer consensus identifies reversal-prone regions (`virtual ROC-AUC 0.849–0.890`; `real 0.670–0.769`).
+- **Tree ensembles (`RF` / `GBM`) and global `PDP` fail site-level climate attribution**: Despite achieving `0.984–0.985` spatial holdout AUC across `300` real species, step-function `Random Forest` (`ρ = 0.324` virtual, `0.360` real) and `GBM` (`ρ = 0.420` virtual, `0.342` real) fragment counterfactual response gradients, while global Partial Dependence Plots (`PDP`) average out local non-climate context (`p = 3.6e-26` higher joint MAE across `293` climate-active species). `castSDM`'s continuous smooth counterfactual ensemble (`GAM + MaxEnt + GLM`) ranks **#1 overall** on real-species joint attribution (`ρ = 0.715`, beating `biomod2 All-5` `0.682`, `p = 0.0094`).
+- **Local linear slopes (`s(1 - s)`) struggle across nonlinear thresholds**: First-order derivatives miss probability saturation and unimodal response turnarounds under multi-driver future shifts (`virtual joint ρ = 0.727` vs. `castSDM 0.779`, sign accuracy `90.1%` vs. `91.9%`; real joint `ρ = 0.611` vs. `0.715`, `p = 8.7e-17`).
+- **Extrapolation surfaces (`MESS` / `AOA`), `biomod2` ensemble SD, and tree-polluted consensus miss directional flips**: Across both `30` realistic virtual species and `293` real species, distance-based applicability masks (`MESS > 0`, Meyer–Pebesma `AOA`) and ensemble spread (`biomod2 EnsSD`) show weak early warning for response-sign reversals (`virtual ROC-AUC 0.462–0.584`; `real joint 0.566–0.595`). Dropping noisy tree models (`RF`/`GBM`) from peer voting (`0.70 × resample + 0.30 × smooth peers`) eliminates high-threshold calibration non-monotonicity (`GAM_Smooth70`: `31.1% -> 52.4% -> 67.0% -> 74.1% -> 82.8% -> 89.7% -> 93.2%`), expands reliable real-species coverage from `35.2%` to `74.6%–86.0%`, and ranks **#1 in reversal early warning** (`0.838–0.908` virtual; `0.683` real joint).
 
 `castSDM` addresses all three gaps at the downstream explanation layer without disrupting standard SDM variable screening, spatial cross-validation, or multi-scenario mapping.
 
@@ -27,16 +27,16 @@ High holdout AUC on contemporary occurrence data shows that a model discriminate
 
 ## Verified Empirical Highlights
 
-Across **20 virtual China species** (known noise-free `2085 SSP5-8.5` ground-truth shifts), **300 stratified real China species** spanning 7 taxonomic classes (`Fish`, `Amphibia`, `Mammalia`, `Reptilia`, `Aves`, `Insecta`, `Tracheophyta`; `294` climate-active), and **2 end-to-end case studies**:
+Across **30 realistic virtual China species** (`Skewed_Threshold`, `Clim_x_Clim`, `Clim_x_Hab`; half spatially biased), **300 stratified real China species** spanning 7 taxonomic classes (`293` climate-active), and **2 end-to-end case studies**:
 
 | Diagnostic Criterion | `castSDM` | Baseline / Toolkit Comparator | Key Outcome |
 | :--- | :---: | :---: | :--- |
-| Virtual ground-truth attribution (joint / single, `n = 20`) | **ρ = 0.747 / 0.790** | `PDP`: `0.720 / 0.653` \| `Slope`: `0.632 / 0.720` \| `RF`: `0.256 / 0.278` \| `GBM`: `0.330 / 0.390` | Recovers site-level nonlinear shifts across local backgrounds |
-| Real-species climate attribution MAE (`293` spp., joint vs. 5-engine B) | **MAE = 0.0146** | `PDP`: `0.0164` (`p = 2.0e-22`) \| `RF`: `0.0198` (`p = 5.8e-23`) \| `GBM`: `0.0210` (`p = 3.8e-30`) | Beats `PDP` (`73.7%` win), `RF` (`79.2%`), `GBM` (`83.6%`), `GLM` (`61.8%`) |
-| 4-Peer consensus reliability mask (virtual joint, `n = 20`) | **96.2%** acc (`54.5%` area) | `2-Peer >=80%`: `91.3%` (`47.6%`) \| `EnsSD Low50`: `82.8%` \| `MESS`: `79.9%` \| `AOA`: `77.8%` | Flagged `<70%` drops to `56.8%` acc (`34.3%` severe reversals) |
-| Error early-warning ROC-AUC (`virtual / 291 real spp.`) | **0.849–0.890 / 0.670–0.769** | `biomod2 EnsSD`: `0.564 / 0.534` \| `MESS`: `0.459 / 0.579` \| `AOA`: `0.445 / 0.572` | Outperforms `MESS`, `AOA`, and ensemble SD; `4-Peer` `+15.3 pp` over `2-Peer` in `[0.8,0.9)` bin |
-| Spatial holdout (`300` real species, `100%` convergence) | **AUC 0.984**, **Brier 0.0260** | `MaxEnt`: `AUC 0.986, Brier 0.0315` \| `RF`: `0.985, 0.0255` \| `GLM`: `0.983, 0.0259` \| `GBM`: `0.984, 0.0265` | Matches top discrimination with substantially lower Brier error than MaxEnt |
-| Single-core desktop case runs (*E. amurensis*, *S. pylzovi*) | **61.9 s** / **43.7 s** | Multi-stage manual scripting | Full 5-engine fit, multi-SSP mapping, 4-peer attribution & GeoTIFF zoning |
+| Real-species climate attribution (`293` spp., joint / single vs. 5-engine B) | **ρ = 0.715 / 0.834** (#1 overall) | `biomod2 All-5`: `0.682 / 0.799` \| `MaxEnt`: `0.675 / 0.820` \| `GAM`: `0.624` \| `Slope`: `0.611` \| `PDP`: `0.597` \| `RF`: `0.360` \| `GBM`: `0.342` | #1 joint (`p = 0.0094` vs. `biomod2`, `p = 5.0e-21` vs. `PDP`, `p = 1.3e-37` vs. `RF`) and #1 single (`ρ = 0.834`) |
+| Realistic virtual attribution (joint / single, `n = 30`) | **MAE 0.0430** (#1), **RMSE 0.0591** (#1), **Sign 91.9%** (#1), **single ρ 0.802** (#1) | `biomod2 All-5`: `MAE 0.0474, Sign 87.0%` \| `PDP`: `0.0532, 88.9%` \| `Slope`: `0.0486, 90.1%` \| `RF`: `0.0820, 61.2%` | Lowest joint error & highest sign accuracy across thresholds and interactions |
+| Smooth-peer consensus reliability mask (`>= 80%`, virtual / real) | `SmoothEns`: **94.7%** acc (`82.2%` area) / **93.3%** agree (`86.0%` area)<br>`GAM_Smooth70`: **96.1%** (`81.0%`) / **93.3%** (`74.6%`) | `Tree 4-Peer`: `96.1%` (`65.0%`) / `93.7%` (`35.2%`) \| `MESS`: `90.3%` / `90.2%` \| `AOA`: `90.5%` / `90.5%` \| `EnsSD Low50`: `84.7%` / `91.5%` | Strictly monotonic 7-bin calibration (`31.1% -> 93.2%`); more than doubles real-species reliable coverage vs. `Tree 4-Peer` |
+| Error early-warning ROC-AUC (virtual joint & single \| real joint) | `GAM_Smooth70`: **0.838 / 0.908 \| 0.683** (#1)<br>`SmoothEns`: **0.833 / 0.864 \| 0.667–0.677** | `GAM 95% CI`: `0.806 / 0.817 \| 0.659` \| `Tree 4-Peer`: `0.785 / 0.852 \| 0.647` \| `EnsSD`: `0.584 \| 0.595` \| `MESS`: `0.462 \| 0.585` \| `AOA`: `0.509 \| 0.566` | Ranks #1 on virtual joint, virtual single, and real-species joint reversal warning |
+| Spatial holdout (`300` real species, `100%` convergence) | **GAM AUC 0.984**, **Brier 0.0260** | `MaxEnt`: `AUC 0.986, Brier 0.0315` \| `RF`: `0.985, 0.0255` \| `GLM`: `0.983, 0.0259` \| `GBM`: `0.984, 0.0265` | Matches top discrimination with substantially lower Brier error than MaxEnt |
+| Single-core desktop case runs (*E. amurensis*, *S. pylzovi*) | **43.7 s** / **30.3 s** | `93.4%` / `80.9%` reliable area (`Tree 4-Peer` legacy: `61.9 s` / `43.7 s`, `82.9%` / `39.1%`) | Faster runtime and eliminated plateau false uncertainty in *S. pylzovi* |
 
 ---
 
@@ -46,7 +46,7 @@ Across **20 virtual China species** (known noise-free `2085 SSP5-8.5` ground-tru
 | :--- | :--- | :--- | :--- |
 | **Stage 1. Data & Raster Preparation** | Standardize occurrences, spatial thinning, adaptive background sampling, and study-area grids | `cast_prepare()`, `cast_thin()`, `cast_background()`, `cast_study_area()` | Clean presence/background frames and aligned environmental rasters |
 | **Stage 2. Standard SDM & Projection** | Training-only collinearity (`|r| <= 0.7`, `VIF <= 5`) + BIC screening, 5-engine fitting (`GAM`, `MaxEnt`, `RF`, `GLM`, `GBM`), spatial CV, and scenario mapping | `cast_select()`, `cast_fit()`, `cast_cv()`, `cast_evaluate()`, `cast_predict()` | Screened predictors, AUC/TSS/Brier metrics, current & multi-scenario suitability, range gain/loss |
-| **Stage 3. Climate Attribution & Consensus** | Site-level G-computation intervening on target drivers while holding non-climate habitat fixed; `20` spatial-block refits + 4-peer voting (`MaxEnt`, `RF`, `GLM`, `GBM`) | `cast_explain()`, `cast_explain_raster()` | Single- and joint-driver counterfactual shifts (`delta_p`, `delta_link`), resample/engine agreement, consensus grade |
+| **Stage 3. Climate Attribution & Consensus** | Smooth counterfactual G-computation (`GAM + MaxEnt + GLM`) holding non-climate habitat fixed; `0.70 ×` `20` spatial-block resamples `+ 0.30 ×` smooth-peer voting | `cast_explain()`, `cast_explain_raster()` | Single- and joint-driver counterfactual shifts (`delta_p`, `delta_link`), resample/engine agreement, consensus grade |
 | **Stage 4. Standardized Maps & Export** | Block-streaming raster writes (`FLT4S` GeoTIFF) and unified ecological maps with optional basemap insets | `cast_explain_raster()`, `plot()`, `cast_figures()`, `summary()` | Environmental change, counterfactual shift, continuous consensus, and 3-tier reliability zones |
 
 ---
@@ -91,7 +91,7 @@ fit <- cast_fit(train_df, screen = sel,
                 gam_backend = ex$fit_settings$gam_backend, seed = 42)
 ev  <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
 
-# 2. Stage 3: Site-level G-computation attribution & 4-peer consensus reliability
+# 2. Stage 3: Smooth counterfactual attribution & consensus reliability
 clim_vars <- intersect(ex$climate_vars, fit$env_vars)
 ex_pt <- cast_explain(
   fit,
@@ -99,8 +99,9 @@ ex_pt <- cast_explain(
   future_data = ex$future[ex$partition == "holdout", ][1:120, ],
   vars = clim_vars,
   data = train_df,
-  model = "gam",
-  peer_models = c("maxent", "rf", "glm", "gbm"),
+  model = "smooth",
+  peer_models = c("maxent", "glm"),
+  peer_weight = 0.30,
   folds = fold_tr,
   mode = "both",
   n_boot = 20L,
@@ -116,8 +117,9 @@ r_ex <- cast_explain_raster(
   future_raster = future_r[[clim_vars]],
   vars = clim_vars,
   data = train_df,
-  model = "gam",
-  peer_models = c("maxent", "rf", "glm", "gbm"),
+  model = "smooth",
+  peer_models = c("maxent", "glm"),
+  peer_weight = 0.30,
   folds = fold_tr,
   n_boot = 20L,
   threshold = 0.80,
@@ -140,7 +142,7 @@ For end-to-end automated spatial CV protocols and standardized figure exports, s
 
 If you use `castSDM` in your research, please cite:
 
-> Q, L. (2026). *castSDM: Counterfactual Explanation and Spatial Reliability for Species Distribution Models*. R package version 0.82.0. https://github.com/EldonQ/castSDM
+> Q, L. (2026). *castSDM: Counterfactual Explanation and Spatial Reliability for Species Distribution Models*. R package version 0.83.0. https://github.com/EldonQ/castSDM
 
 ## License
 

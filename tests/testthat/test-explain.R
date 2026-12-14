@@ -162,8 +162,20 @@ test_that("glm and gbm engines fit, predict, and support 4-peer consensus", {
   ex4 <- cast_explain(
     fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
     data = dat, model = "gam",
+    peer_models = c("maxent", "rf", "glm", "gbm"),
+    peer_weight = 0.50,
     mode = "joint", n_boot = 4L, seed = 55L, verbose = FALSE
   )
   expect_equal(sort(ex4$peer_models), sort(c("maxent", "rf", "glm", "gbm")))
   expect_true(all(round(ex4$sites$engine_consistency * 4) %in% 0:4))
+
+  ex_sm <- cast_explain(
+    fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
+    data = dat, mode = "joint", n_boot = 4L, seed = 55L, verbose = FALSE
+  )
+  expect_equal(ex_sm$model, "smooth")
+  expect_equal(ex_sm$peer_weight, 0.30)
+  expect_equal(sort(ex_sm$peer_models), sort(c("gam", "maxent", "glm")))
+  expected_u <- 0.70 * ex_sm$sites$resample_consistency + 0.30 * ex_sm$sites$engine_consistency
+  expect_equal(ex_sm$sites$unified_consistency, expected_u, tolerance = 1e-12)
 })

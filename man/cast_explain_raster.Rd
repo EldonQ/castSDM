@@ -11,8 +11,9 @@ cast_explain_raster(
   future_raster,
   vars = NULL,
   data = NULL,
-  model = "gam",
-  peer_models = c("maxent", "rf", "glm", "gbm"),
+  model = "smooth",
+  peer_models = c("maxent", "glm"),
+  peer_weight = 0.3,
   n_boot = 20L,
   folds = NULL,
   threshold = 0.8,
@@ -44,11 +45,19 @@ variables shared by \code{fit$env_vars} and \code{names(future_data)}.}
 \item{data}{Optional training \code{data.frame}. Required when \code{object} is a
 \code{cast_fit}; automatically taken from \code{object$data} for \code{cast_result}.}
 
-\item{model}{Character. Primary SDM engine to explain (\code{"gam"}, \code{"maxent"},
-\code{"rf"}, \code{"glm"}, \code{"gbm"}). Default \code{"gam"}.}
+\item{model}{Character. Primary SDM engine or smooth ensemble to explain:
+\code{"smooth"} (default equal-weight continuous smooth ensemble across \code{"gam"},
+\code{"maxent"}, and \code{"glm"}), or a single fitted engine (\code{"gam"}, \code{"maxent"},
+\code{"rf"}, \code{"glm"}, \code{"gbm"}).}
 
-\item{peer_models}{Character vector of peer engines used for cross-engine
-direction consistency. Default \code{c("maxent", "rf", "glm", "gbm")}.}
+\item{peer_models}{Character vector of continuous peer engines used for
+cross-engine direction consistency. Default \code{c("maxent", "glm")}. When
+\code{model = "smooth"}, constituent smooth engines (\code{"gam"}, \code{"maxent"},
+\code{"glm"}) vote together against the ensemble shift.}
+
+\item{peer_weight}{Numeric in \verb{[0, 1]}. Weight assigned to cross-engine peer
+agreement relative to spatial-block resampling agreement (\code{1 - peer_weight}).
+Default \code{0.30}.}
 
 \item{n_boot}{Integer. Number of spatial-block-stratified repeated refits.
 Default \code{20L}.}
