@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 #' Evaluate Fitted Models
 #'
 #' Computes discrimination, threshold-dependent, calibration, and suitability
@@ -110,28 +109,12 @@ cast_evaluate <- function(fit, test_data, response = "presence",
     predictions[[paste0("HSS_", mdl_name)]] <- preds
     native_predictions[[paste0("HSS_", mdl_name)]] <- pair$native
 
-    threshold <- if (!is.null(thresholds)) {
-      unname(thresholds[mdl_name]) %||% NA_real_
-    } else {
-      NA_real_
-    }
-    if (!is.finite(threshold)) {
-      # Fallback (or missing entry): select on this fit's training
-      # predictions. Optimistic for flexible learners; recorded via
-      # threshold_source when it is the only source available.
-      fallback_used <- TRUE
-      y_train <- fit$scaling$response
-      train_ref <- fit$scaling$reference
-      if (!is.null(y_train) && !is.null(train_ref) &&
-          length(y_train) == nrow(train_ref)) {
-        p_train <- tryCatch(predict_single_model(mdl_info, train_ref, coords = fit$scaling$coords),
-                            error = function(e) rep(NA_real_, length(y_train)))
-        threshold <- tryCatch(cast_threshold(p_train, y_train,
-          method = threshold_method), error = function(e) NA_real_)
-      } else {
-        cli::cli_warn("Fit lacks stored training responses; binary metrics are unassessed without a supplied threshold.")
-      }
-    }
+    thr_info <- .cast_resolve_eval_threshold(
+      mdl_info = mdl_info, mdl_name = mdl_name, fit = fit,
+      thresholds = thresholds, threshold_method = threshold_method
+    )
+    threshold <- thr_info$threshold
+    if (isTRUE(thr_info$fallback_used)) fallback_used <- TRUE
     used_thresholds[[mdl_name]] <- if (is.finite(threshold)) threshold else NA_real_
     has_threshold <- is.finite(threshold)
     ev <- evaluate_model_full(preds, Y_test, threshold = if (has_threshold) threshold else .5,
@@ -177,6 +160,29 @@ cast_evaluate <- function(fit, test_data, response = "presence",
                 predictions = predictions, native_predictions = native_predictions)
   result$clamp <- clamp
   result
+}
+
+.cast_resolve_eval_threshold <- function(mdl_info, mdl_name, fit,
+                                         thresholds, threshold_method) {
+  threshold <- if (!is.null(thresholds)) unname(thresholds[mdl_name]) %||% NA_real_ else NA_real_
+  if (is.finite(threshold)) {
+    return(list(threshold = threshold, fallback_used = FALSE))
+  }
+  y_train <- fit$scaling$response
+  train_ref <- fit$scaling$reference
+  if (!is.null(y_train) && !is.null(train_ref) && length(y_train) == nrow(train_ref)) {
+    p_train <- tryCatch(
+      predict_single_model(mdl_info, train_ref, coords = fit$scaling$coords),
+      error = function(e) rep(NA_real_, length(y_train))
+    )
+    threshold <- tryCatch(
+      cast_threshold(p_train, y_train, method = threshold_method),
+      error = function(e) NA_real_
+    )
+  } else {
+    cli::cli_warn("Fit lacks stored training responses; binary metrics are unassessed without a supplied threshold.")
+  }
+  list(threshold = threshold, fallback_used = TRUE)
 }
 
 
@@ -228,13 +234,6 @@ predict_single_model <- function(mdl_info, X_raw, clamp = FALSE,
     .cast_predict_maxent(mdl_info$model, X_raw)
   } else if (nm == "gam") {
     as.numeric(.cast_predict_gam(mdl_info$model, X_raw))
-  } else if (nm == "deconfound") {
-    if (!is.null(coords) && all(c("lon", "lat") %in% names(coords))) {
-      nd <- cbind(coords[, c("lon", "lat"), drop = FALSE], X_raw)
-      as.numeric(predict.cast_deconfound(mdl_info$model, newdata = nd, type = "full"))
-    } else {
-      as.numeric(predict.cast_deconfound(mdl_info$model, newdata = X_raw, type = "env"))
-    }
   } else {
     rep(NA_real_, nrow(X_raw))
   }

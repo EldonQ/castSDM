@@ -1,4 +1,3 @@
-# AI-assisted development (2026-11-11); see inst/AI_ASSISTANCE.md.
 # Summaries of a frozen model's responses, never new ecological observations.
 
 .cast_response_nodes <- function(tree, data) {

@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-08); scope: inst/AI_ASSISTANCE.md.
 # Runtime setup shared by the example entry points. No fitting or raster work.
 case_runtime_setup <- function(root, packages, minimum_cast = NULL) {
   override <- Sys.getenv("CAST_R_LIBRARY", "")

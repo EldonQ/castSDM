@@ -43,12 +43,6 @@ list(
       label   = "GAM",
       color   = "#00A087",
       tune_args = c()
-    ),
-    deconfound = list(
-      package = "mgcv",
-      label   = "Deconfounded GAM",
-      color   = "#005A4E",
-      tune_args = c()
     )
   )
 }

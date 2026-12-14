@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 #' Fit Species Distribution Models
 #'
 #' Trains one or more SDM algorithms on prepared data. Supported models:
@@ -11,7 +10,7 @@
 #' @param data A `data.frame` with `presence` column and predictor variables.
 #' @param screen A `cast_select` object from [cast_select()], or `NULL`.
 #' @param models Character vector. Models to fit: `"rf"`, `"maxent"`,
-#'   `"gam"`, `"deconfound"`. Default `c("rf", "maxent", "gam")`.
+#'   `"gam"`. Default `c("rf", "maxent", "gam")`.
 #' @param response Character. Response column name. Default `"presence"`.
 #' @param rf_ntree Integer. Number of RF trees. Default `500`.
 #' @param rf_mtry Integer. RF variables considered at each split. Default
@@ -61,10 +60,6 @@
 #'   [cast_compare()], argument `clamp`).
 #' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with cubic regression
 #'   splines (`bs = "cr"`, automatic thin-plate fallback for tied covariates).
-#'
-#' - **Deconfounded GAM (`"deconfound"`)**: Two-stage Nonlinear Spatial+
-#'   GAM ([cast_deconfound()]) isolating local environmental contrast from
-#'   unmeasured geographic confounding.
 #'
 #' ## Hyperparameter grids (`tune = TRUE`)
 #' Small default grids, informed by the reference SDM toolkits (biomod2,
@@ -218,70 +213,15 @@ cast_fit <- function(data,
   }
 
   # ---- Fit each model -----------------------------------------------------
-  fitted_models <- list()
-  for (mdl in models) {
-    if (verbose) cli::cli_inform("Training {.val {mdl}}...")
-    engine_started <- proc.time()[["elapsed"]]
-
-    # Per-engine hyperparameters; explicit overrides win, tuning replaces
-    # whichever dimensions were not pinned down.
-    p_rf_mtry <- rf_mtry
-    p_me_classes <- maxent_classes
-    p_me_regmult <- maxent_regmult
-    if (isTRUE(tune) && mdl %in% c("rf", "maxent")) {
-      tune_info <- tryCatch(
-        .cast_tune(
-          mdl, X_raw, Y,
-          tune_folds = tune_folds,
-          rf_ntree = rf_ntree,
-          case_weights = case_weights,
-          fixed = list(rf_mtry = rf_mtry, maxent_classes = maxent_classes,
-                       maxent_regmult = maxent_regmult),
-          seed = seed, num_threads = num_threads, verbose = verbose
-        ),
-        error = function(e) {
-          cli::cli_warn(
-            "Hyperparameter tuning failed for {.val {mdl}} ({e$message}); keeping fixed defaults."
-          )
-          NULL
-        }
-      )
-      if (!is.null(tune_info)) {
-        p_rf_mtry <- tune_info$best$mtry
-        p_me_classes <- tune_info$best$classes %||% p_me_classes
-        p_me_regmult <- tune_info$best$regmult %||% p_me_regmult
-      }
-    }
-
-    engine_warnings <- character()
-    fitted_models[[mdl]] <- tryCatch(
-      withCallingHandlers(fit_traditional(mdl, X_raw, Y, rf_ntree, seed, num_threads,
-                      maxent_classes = p_me_classes,
-                      maxent_regmult = p_me_regmult,
-                      rf_mtry = p_rf_mtry,
-                      case_weights = case_weights, gam_backend = gam_backend,
-                      coords = coords_df),
-        warning = function(w) {
-          engine_warnings <<- unique(c(engine_warnings, conditionMessage(w)))
-          invokeRestart("muffleWarning")
-        }),
-      error = function(e) {
-        cli::cli_abort(c(
-          "Model {.val {mdl}} failed to fit.",
-          "x" = "{e$message}",
-          "i" = "Refit without this engine or inspect the training data."
-        ))
-      }
+  fitted_models <- stats::setNames(lapply(models, function(mdl) {
+    .cast_fit_single_engine(
+      mdl = mdl, X_raw = X_raw, Y = Y, coords_df = coords_df,
+      case_weights = case_weights, rf_ntree = rf_ntree, rf_mtry = rf_mtry,
+      maxent_classes = maxent_classes, maxent_regmult = maxent_regmult,
+      tune = tune, tune_folds = tune_folds, gam_backend = gam_backend,
+      num_threads = num_threads, seed = seed, verbose = verbose
     )
-    fitted_models[[mdl]]$warnings <- engine_warnings
-    if (verbose && length(engine_warnings)) cli::cli_warn("{mdl} fit: {paste(engine_warnings, collapse = '; ')}")
-    fitted_models[[mdl]]$fit_elapsed_s <- unname(proc.time()[["elapsed"]] - engine_started)
-    if (verbose) cli::cli_inform("{mdl}: fitted in {round(fitted_models[[mdl]]$fit_elapsed_s, 1)} s.")
-    if (isTRUE(tune) && mdl %in% c("rf", "maxent") &&
-        !is.null(tune_info)) {
-      fitted_models[[mdl]]$tune <- tune_info
-    }
-  }
+  }), models)
 
   # ---- Weighted training score shift (fitted offsets) ---------------------
   # With a prevalence target, every engine is shifted on the logit scale so
@@ -333,6 +273,74 @@ cast_fit <- function(data,
     screen    = screen,
     calibration = calibration
   )
+}
+
+.cast_fit_single_engine <- function(mdl, X_raw, Y, coords_df, case_weights,
+                                    rf_ntree, rf_mtry, maxent_classes,
+                                    maxent_regmult, tune, tune_folds,
+                                    gam_backend, num_threads, seed, verbose) {
+  if (verbose) cli::cli_inform("Training {.val {mdl}}...")
+  engine_started <- proc.time()[["elapsed"]]
+
+  p_rf_mtry <- rf_mtry
+  p_me_classes <- maxent_classes
+  p_me_regmult <- maxent_regmult
+  tune_info <- NULL
+  if (isTRUE(tune) && mdl %in% c("rf", "maxent")) {
+    tune_info <- tryCatch(
+      .cast_tune(
+        mdl, X_raw, Y,
+        tune_folds = tune_folds,
+        rf_ntree = rf_ntree,
+        case_weights = case_weights,
+        fixed = list(rf_mtry = rf_mtry, maxent_classes = maxent_classes,
+                     maxent_regmult = maxent_regmult),
+        seed = seed, num_threads = num_threads, verbose = verbose
+      ),
+      error = function(e) {
+        cli::cli_warn(
+          "Hyperparameter tuning failed for {.val {mdl}} ({e$message}); keeping fixed defaults."
+        )
+        NULL
+      }
+    )
+    if (!is.null(tune_info)) {
+      p_rf_mtry <- tune_info$best$mtry
+      p_me_classes <- tune_info$best$classes %||% p_me_classes
+      p_me_regmult <- tune_info$best$regmult %||% p_me_regmult
+    }
+  }
+
+  engine_warnings <- character()
+  res <- tryCatch(
+    withCallingHandlers(
+      fit_traditional(
+        mdl, X_raw, Y, rf_ntree, seed, num_threads,
+        maxent_classes = p_me_classes,
+        maxent_regmult = p_me_regmult,
+        rf_mtry = p_rf_mtry,
+        case_weights = case_weights, gam_backend = gam_backend,
+        coords = coords_df
+      ),
+      warning = function(w) {
+        engine_warnings <<- unique(c(engine_warnings, conditionMessage(w)))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(e) {
+      cli::cli_abort(c(
+        "Model {.val {mdl}} failed to fit.",
+        "x" = "{e$message}",
+        "i" = "Refit without this engine or inspect the training data."
+      ))
+    }
+  )
+  res$warnings <- engine_warnings
+  if (verbose && length(engine_warnings)) cli::cli_warn("{mdl} fit: {paste(engine_warnings, collapse = '; ')}")
+  res$fit_elapsed_s <- unname(proc.time()[["elapsed"]] - engine_started)
+  if (verbose) cli::cli_inform("{mdl}: fitted in {round(res$fit_elapsed_s, 1)} s.")
+  if (!is.null(tune_info)) res$tune <- tune_info
+  res
 }
 
 #' Extract Tuned Hyperparameters from a cast_fit
@@ -465,20 +473,6 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
           if (gam_backend == "bam") "discrete fREML" else "REML"),
         backend = gam_backend, fitted_formula = paste(deparse(f), collapse = " "),
         num_threads = if (gam_backend == "bam") as.integer(num_threads) else 1L)
-    },
-    "deconfound" = {
-      check_suggested("mgcv", "for Deconfounded GAM")
-      if (is.null(coords) || !all(c("lon", "lat") %in% names(coords))) {
-        cli::cli_abort("Model {.val deconfound} requires finite {.val lon} and {.val lat} columns in {.arg data}.")
-      }
-      df_dc <- cbind(coords[, c("lon", "lat"), drop = FALSE], presence = Y, X)
-      m <- cast_deconfound(
-        df_dc, covariates = colnames(X), response = "presence",
-        coords = c("lon", "lat"), fit_naive = FALSE, verbose = FALSE
-      )
-      list(type = "traditional", model = m, name = "deconfound",
-        fit_policy = "two-stage spatial+ binomial GAM (mgcv)",
-        backend = "mgcv_spatial_plus", num_threads = 1L)
     }
   )
 }
@@ -681,8 +675,8 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
       num_threads = info$num_threads %||% NA_integer_,
       n_predictors = length(fit$env_vars),
       n_features = info$n_features %||% NA_integer_,
-      n_coefficients = if (name == "gam") length(stats::coef(info$model)) else if (name == "deconfound") length(stats::coef(info$model$fit)) else NA_integer_,
-      converged = if (name == "gam") isTRUE(info$model$converged) else if (name == "deconfound") isTRUE(info$model$fit$converged) else NA,
+      n_coefficients = if (name == "gam") length(stats::coef(info$model)) else NA_integer_,
+      converged = if (name == "gam") isTRUE(info$model$converged) else NA,
       n_active_features = info$n_active_features %||% NA_integer_,
       warnings = paste(info$warnings, collapse = "; "), stringsAsFactors = FALSE)
   }))

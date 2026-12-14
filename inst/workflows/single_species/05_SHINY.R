@@ -1,4 +1,3 @@
-# AI-assisted development (2026-11-11); scope: inst/AI_ASSISTANCE.md.
 # Rscript 05_SHINY.R [case-directory]
 local({
   sources <- vapply(sys.frames(), function(frame)

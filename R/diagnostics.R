@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 #' Diagnose a Fitted Workflow without Refitting
 #'
 #' Reports independent hold-out performance, the frozen ensemble, spatial-fold

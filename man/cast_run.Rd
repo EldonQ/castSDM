@@ -100,5 +100,5 @@ restored afterwards.
 \seealso{
 \code{\link[=cast_protocol]{cast_protocol()}}, \code{\link[=cast_select]{cast_select()}}, \code{\link[=cast_cv]{cast_cv()}},
 \code{\link[=cast_evaluate]{cast_evaluate()}}, \code{\link[=cast_explain]{cast_explain()}}, \code{\link[=cast_explain_raster]{cast_explain_raster()}},
-\code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_deconfound]{cast_deconfound()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
+\code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
 }

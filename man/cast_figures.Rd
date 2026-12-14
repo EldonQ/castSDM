@@ -24,8 +24,8 @@ cast_figures(
   formats = c("png", "pdf"),
   response_method = c("ale", "pdp"),
   prepare_only = FALSE,
-  deconfound = NULL,
-  deconfound_raster = NULL
+  explanation = NULL,
+  explanation_raster = NULL
 )
 }
 \arguments{
@@ -88,12 +88,12 @@ reuse the same layout; no duplicate diagnostic calculations are needed.}
 without exporting figures. Follow with \code{render_only = TRUE} to separate
 environmental response computation from visual rendering.}
 
-\item{deconfound}{Optional \code{cast_deconfound} from \code{\link[=cast_deconfound]{cast_deconfound()}}.
-When supplied, registers \verb{05a_deconfound_diagnostics}, \verb{05b_deconfound_curves},
-and (with \code{deconfound_raster}) \verb{05c_deconfound_maps} in the core collection.}
+\item{explanation}{Optional \code{cast_explanation} from \code{\link[=cast_explain]{cast_explain()}}.
+When supplied, registers \verb{05a_explain_distribution} and
+\verb{05b_explain_summary} in the core collection.}
 
-\item{deconfound_raster}{Optional \code{SpatRaster} (or GeoTIFF path) from
-\code{\link[=cast_deconfound_raster]{cast_deconfound_raster()}}.}
+\item{explanation_raster}{Optional \code{cast_explanation_raster} from
+\code{\link[=cast_explain_raster]{cast_explain_raster()}}. When supplied, registers \verb{05c_explain_maps}.}
 }
 \value{
 A \code{cast_figures} list with \code{status}, \code{requested}, \code{tables}, \code{data_file}, output

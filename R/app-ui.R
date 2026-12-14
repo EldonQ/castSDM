@@ -1,4 +1,3 @@
-# AI-assisted development (2026-11-13); see inst/AI_ASSISTANCE.md.
 
 .cast_app_scenario_label <- function(x) {
   pattern <- "^.*_(ssp[0-9]+)_([0-9]{4})_([0-9]{4})$"

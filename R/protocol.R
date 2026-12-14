@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # Analysis protocol ----------------------------------------------------------
 #
 # Single declaration point for the scientific settings that drive cast_run().
@@ -20,8 +19,8 @@
 #' calibration. `clamp = TRUE` caps predictors to their training range.
 #' MESS, support and AOA remain distinct diagnostics.
 #'
-#' @param models Engines to fit: any of `"rf"`, `"maxent"`, `"gam"`,
-#'   `"deconfound"`. Default `c("rf", "maxent", "gam")`.
+#' @param models Engines to fit: any of `"rf"`, `"maxent"`, `"gam"`.
+#'   Default `c("rf", "maxent", "gam")`.
 #' @param train_fraction Hold-out fraction rule: fraction of rows assigned
 #'   to the training split (spatial block split). Default `0.7`.
 #' @param select_method `"collinear"` (default, preference-ordered correlation +

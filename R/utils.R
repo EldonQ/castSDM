@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # Internal Utility Functions ---------------------------------------------------
 
 #' Validate Species Data Input

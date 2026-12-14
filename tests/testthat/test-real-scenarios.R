@@ -33,33 +33,42 @@ test_that("actual raster and table contrasts agree and resume without recomputat
   }
 })
 
-test_that("single-worker resource default holds and core cast_figures exports Spatial+ panels cleanly", {
+test_that("single-worker resource default holds and core cast_figures exports explanation panels cleanly", {
   expect_identical(castSDM:::.cast_resources(list(cores = 8))$workers, 1L)
   expect_identical(castSDM:::.cast_resources(list(cores = 8))$threads, 8L)
 
   x <- real_case()
   at <- x$partition == "train"
   train_df <- x$data[at, c("lon", "lat", "presence", x$variables)]
+  test_df <- x$data[x$partition == "holdout", c("lon", "lat", "presence", x$variables)]
+  fut_ho <- x$future[x$partition == "holdout", x$variables]
   grids <- real_grids()
   fit <- real_fit()
   w <- setNames(rep(1 / length(fit$models), length(fit$models)), names(fit$models))
   cmp <- cast_compare(fit, grids$current, list(actual = grids$future),
-    groups = list(climate = x$variables), weights = w,
+    groups = list(climate = x$climate_vars), weights = w,
     output_dir = tempfile("core_fig_cmp_"), verbose = FALSE)
   res <- structure(list(fit = fit, fit_full = fit, cv = NULL,
     protocol = list(clamp = FALSE)), class = "cast_result")
-  dc <- suppressWarnings(
-    cast_deconfound(train_df, covariates = x$variables, k_x = 5L, k_s = 25L, verbose = FALSE)
+  ex <- cast_explain(
+    fit, newdata = test_df[1:40, ], future_data = fut_ho[1:40, ],
+    vars = x$climate_vars, data = train_df, model = "gam",
+    peer_models = c("maxent", "rf"), folds = x$fold[at], n_boot = 4L,
+    seed = 42L, verbose = FALSE
   )
-  dc_r <- cast_deconfound_raster(dc, grids$current[[x$variables]],
-    grids$future[[x$variables]], verbose = FALSE)
+  ex_r <- cast_explain_raster(
+    fit, current_raster = grids$current, future_raster = grids$future[[x$climate_vars]],
+    vars = x$climate_vars, data = train_df, model = "gam",
+    peer_models = c("maxent", "rf"), folds = x$fold[at], n_boot = 4L,
+    seed = 42L, verbose = FALSE
+  )
   fig_dir <- tempfile("core_figs_")
   figs <- cast_figures(res, cmp, output_dir = fig_dir, basemap = "none",
-    include = "core", formats = "png", dpi = 72L,
-    deconfound = dc, deconfound_raster = dc_r, verbose = FALSE)
+    include = "core", formats = "png", dpi = 72L, display_resolution = 0.20,
+    explanation = ex, explanation_raster = ex_r, verbose = FALSE)
   expect_false("03_environmental_driver" %in% figs$status$figure)
   expect_true(all(c("02_habitat_change", "04_support_and_disagreement",
-    "05a_deconfound_diagnostics", "05b_deconfound_curves", "05c_deconfound_maps") %in% figs$status$figure))
+    "05a_explain_distribution", "05b_explain_summary", "05c_explain_maps") %in% figs$status$figure))
   expect_true(all(figs$status$status[figs$status$figure != "01_model_validation"] == "written_not_visually_checked"))
 })
 

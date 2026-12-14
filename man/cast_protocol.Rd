@@ -41,8 +41,8 @@ cast_protocol(
 )
 }
 \arguments{
-\item{models}{Engines to fit: any of \code{"rf"}, \code{"maxent"}, \code{"gam"},
-\code{"deconfound"}. Default \code{c("rf", "maxent", "gam")}.}
+\item{models}{Engines to fit: any of \code{"rf"}, \code{"maxent"}, \code{"gam"}.
+Default \code{c("rf", "maxent", "gam")}.}
 
 \item{train_fraction}{Hold-out fraction rule: fraction of rows assigned
 to the training split (spatial block split). Default \code{0.7}.}

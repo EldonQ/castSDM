@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # cast_run(): the single production pipeline ---------------------------------
 #
 # One orchestration driven by a cast_protocol(): prepare -> select -> fit ->
@@ -75,7 +74,7 @@
 #'   final selection, so fold-specific climate predictors are changed correctly.
 #' @seealso [cast_protocol()], [cast_select()], [cast_cv()],
 #'   [cast_evaluate()], [cast_explain()], [cast_explain_raster()],
-#'   [cast_compare()], [cast_deconfound()], [cast_report_odmap()]
+#'   [cast_compare()], [cast_report_odmap()]
 #' @export
 cast_run <- function(species_data,
                      env_data = NULL,
@@ -434,27 +433,6 @@ cast_run <- function(species_data,
   )
   keep_cols <- intersect(c("lon", "lat", "presence", screen$selected), names(species_data))
   result$data <- species_data[, keep_cols, drop = FALSE]
-  if ("deconfound" %in% names(fit_full$models) &&
-      all(c("lon", "lat") %in% names(species_data))) {
-    dc_full <- tryCatch(
-      cast_deconfound(
-        species_data,
-        covariates = screen$selected,
-        response = "presence",
-        coords = c("lon", "lat"),
-        fit_naive = TRUE,
-        verbose = FALSE
-      ),
-      error = function(e) NULL
-    )
-    if (!is.null(dc_full)) {
-      result$deconfound <- dc_full
-      if (!is.null(out)) {
-        utils::write.csv(dc_full$diagnostics,
-          file.path(out$tables, "deconfound_diagnostics.csv"), row.names = FALSE)
-      }
-    }
-  }
   result["spatial_baseline"] <- list(.cast_spatial_baseline(split, protocol$coords_crs))
   result$diagnostics <- cast_diagnose(result,
     output_dir = if (!is.null(out)) file.path(output_dir, "diagnostics"))
@@ -463,37 +441,11 @@ cast_run <- function(species_data,
     cli::cli_inform("Hold-out AUC using only distance to the nearest training presence: {baseline_auc}.")
   }
   if (!is.null(out)) {
-    stage_started <- Sys.time()
-    report_path <- file.path(output_dir, "odmap_report.md")
-    cast_report_odmap(result, path = report_path, meta = report_meta,
-                      verbose = FALSE)
-    result$report_path <- report_path
-    manifest <- list(
-      cast_version = as.character(utils::packageVersion("castSDM")),
-      protocol = protocol,
-      output_dir = normalizePath(output_dir, winslash = "/", mustWork = FALSE),
-      receipts = receipts,
-      finished = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-      session = utils::capture.output(utils::sessionInfo())
+    result$report_path <- .cast_write_run_report(
+      result = result, output_dir = output_dir, tables_dir = out$tables,
+      protocol = protocol, receipts = receipts, report_meta = report_meta,
+      verbose = verbose
     )
-    saveRDS(manifest, file.path(output_dir, "manifest.rds"))
-    receipt_rows <- do.call(rbind, lapply(receipts, function(r) {
-      data.frame(stage = r$stage, inputs = r$inputs,
-                 cache_hit = r$cache_hit,
-                 outputs = nrow(r$outputs), elapsed_secs = r$elapsed_secs,
-                 finished = r$finished, stringsAsFactors = FALSE)
-    }))
-    receipt_rows <- rbind(receipt_rows, data.frame(
-      stage = "09_report", inputs = .cast_digest(report_meta), outputs = 1L,
-      cache_hit = FALSE,
-      elapsed_secs = round(as.numeric(Sys.time() - stage_started,
-                                      units = "secs"), 2),
-      finished = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-      stringsAsFactors = FALSE))
-    utils::write.csv(receipt_rows,
-                     file.path(out$tables, "stage_receipts.csv"),
-                     row.names = FALSE)
-    if (verbose) cli::cli_inform("Artifacts and manifest under {.path {output_dir}}.")
   }
   if (verbose) cli::cli_h1("cast_run training/validation complete")
   if (!is.null(output_dir)) .cast_atomic_rds(result, file.path(output_dir, "result.rds"))
@@ -523,4 +475,97 @@ cast_run <- function(species_data,
     }
   }
   dirs
+}
+
+.cast_write_run_report <- function(result, output_dir, tables_dir, protocol,
+                                   receipts, report_meta, verbose = TRUE) {
+  stage_started <- Sys.time()
+  report_path <- file.path(output_dir, "odmap_report.md")
+  cast_report_odmap(result, path = report_path, meta = report_meta, verbose = FALSE)
+  manifest <- list(
+    cast_version = as.character(utils::packageVersion("castSDM")),
+    protocol = protocol,
+    output_dir = normalizePath(output_dir, winslash = "/", mustWork = FALSE),
+    receipts = receipts,
+    finished = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+    session = utils::capture.output(utils::sessionInfo())
+  )
+  saveRDS(manifest, file.path(output_dir, "manifest.rds"))
+  receipt_rows <- do.call(rbind, lapply(receipts, function(r) {
+    data.frame(stage = r$stage, inputs = r$inputs,
+               cache_hit = r$cache_hit,
+               outputs = nrow(r$outputs), elapsed_secs = r$elapsed_secs,
+               finished = r$finished, stringsAsFactors = FALSE)
+  }))
+  receipt_rows <- rbind(receipt_rows, data.frame(
+    stage = "09_report", inputs = .cast_digest(report_meta), outputs = 1L,
+    cache_hit = FALSE,
+    elapsed_secs = round(as.numeric(Sys.time() - stage_started, units = "secs"), 2),
+    finished = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+    stringsAsFactors = FALSE
+  ))
+  utils::write.csv(receipt_rows, file.path(tables_dir, "stage_receipts.csv"), row.names = FALSE)
+  if (verbose) cli::cli_inform("Artifacts and manifest under {.path {output_dir}}.")
+  report_path
+}
+
+# ---- Merged from run-stages.R ----
+
+# Training dependencies are tracked independently of projection and plotting.
+.cast_run_stage_identity <- function(stage, models = character()) {
+  roots <- switch(stage,
+    `01_prepare` = c("cast_prepare", ".cast_verify_prepared"), `01_cv_design` = ".cast_cv_plan", `02_select` = "cast_select",
+    `03_fit` = "cast_fit", `04_cv` = "cast_cv",
+    `05_evaluate` = "cast_evaluate", `06_refit` = "cast_fit",
+    cli::cli_abort("Unknown training stage {.val {stage}}."))
+  code <- .cast_code_dependencies(roots)
+  packages <- switch(stage,
+    `01_prepare` = c("blockCV", "sf"), `01_cv_design` = c("blockCV", "sf"), `02_select` = character(),
+    `04_cv` = c("blockCV", "sf", "FNN", "pROC"),
+    `05_evaluate` = "pROC", character())
+  if (stage %in% c("03_fit", "04_cv", "06_refit"))
+    packages <- c(packages, vapply(models, .cast_engine_package, character(1)))
+  if (stage %in% c("03_fit", "04_cv", "06_refit") && "maxent" %in% models)
+    packages <- c(packages, "glmnet")
+  versions <- vapply(unique(packages), function(p) {
+    if (requireNamespace(p, quietly = TRUE)) as.character(utils::packageVersion(p)) else "not_installed"
+  }, character(1))
+  list(code = code, versions = versions, R = as.character(getRversion()))
+}
+
+# Reuse the same dependency walk for preparation and prediction identities.
+# Presentation-only releases do not invalidate numerical work.
+.cast_code_dependencies <- function(roots) {
+  ns <- asNamespace("castSDM")
+  seen <- character(); code <- list()
+  visit <- function(name) {
+    if (name %in% seen || !exists(name, ns, inherits = FALSE)) return(invisible(NULL))
+    fun <- get(name, ns, inherits = FALSE)
+    if (!is.function(fun) || !identical(environment(fun), ns)) return(invisible(NULL))
+    seen <<- c(seen, name)
+    code[[name]] <<- .cast_code_identity(fun)
+    for (dep in codetools::findGlobals(fun, merge = TRUE)) visit(dep)
+    invisible(NULL)
+  }
+  for (root in roots) visit(root)
+  code[sort(names(code))]
+}
+
+.cast_verify_prepared <- function(data, prepared) {
+  required <- c("train", "test", "train_index", "test_index", "env_vars", "split")
+  if (!is.list(prepared) || !all(required %in% names(prepared)))
+    cli::cli_abort("prepared must be a current cast_prepare() split with row indices.")
+  a <- prepared$train_index; b <- prepared$test_index
+  indices <- c(a, b)
+  if (!is.numeric(indices) || anyNA(indices) || anyDuplicated(indices) ||
+      !setequal(indices, seq_len(nrow(data))) || !length(a) || !length(b))
+    cli::cli_abort("prepared row indices must partition species_data exactly once.")
+  for (part in c("train", "test")) {
+    frame <- prepared[[part]]
+    idx <- prepared[[paste0(part, "_index")]]
+    if (!is.data.frame(frame) || !all(names(frame) %in% names(data)) ||
+        !identical(frame, data[idx, names(frame), drop = FALSE]))
+      cli::cli_abort("prepared {part} values do not match species_data at the recorded indices.")
+  }
+  prepared
 }

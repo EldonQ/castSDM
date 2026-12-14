@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # One package pipeline, followed by one paired scenario comparison.
 case_training_year <- function(preparation, split) {
   qc <- data.table::fread(file.path(preparation, "occurrence_qc.csv"), data.table = FALSE)

@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # S3 Class Constructors -----------------------------------------------------
 
 #' Create a cast_select Object

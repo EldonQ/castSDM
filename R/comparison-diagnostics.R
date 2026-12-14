@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # Reductions performed on the prediction block, never by re-predicting.
 .cast_check_thresholds <- function(thresholds) {
   if (is.null(thresholds)) return(numeric())

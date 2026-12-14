@@ -1,4 +1,3 @@
-# AI-assisted restoration; scope and verification: inst/AI_ASSISTANCE.md.
 .cast_figure_pdf_backend <- function(prefer = getOption("castSDM.figure_pdf_device", "auto")) {
   if (identical(prefer, "pdf")) return("pdf")
   if (identical(prefer, "cairo")) return("cairo")
@@ -94,11 +93,11 @@
 #'   unchanged. Display rasters use overlapping valid-cell averages, categorical modes,
 #'   explicit outside/inside/mixed support and maximum novelty flags. Supported
 #'   responses are masked before aggregation; native rasters are unchanged.
-#' @param deconfound Optional `cast_deconfound` from [cast_deconfound()].
-#'   When supplied, registers `05a_deconfound_diagnostics`, `05b_deconfound_curves`,
-#'   and (with `deconfound_raster`) `05c_deconfound_maps` in the core collection.
-#' @param deconfound_raster Optional `SpatRaster` (or GeoTIFF path) from
-#'   [cast_deconfound_raster()].
+#' @param explanation Optional `cast_explanation` from [cast_explain()].
+#'   When supplied, registers `05a_explain_distribution` and
+#'   `05b_explain_summary` in the core collection.
+#' @param explanation_raster Optional `cast_explanation_raster` from
+#'   [cast_explain_raster()]. When supplied, registers `05c_explain_maps`.
 #' @param width_mm,dpi Export width and PNG resolution, defaults `183` and
 #'   `600`; matching PDF exports retain vector boundaries/text and embed dense
 #'   gridded data as rasters. Display colour clipping is reported on maps.
@@ -131,7 +130,7 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     display_resolution = .02, width_mm = 183, dpi = 600,
     resources = list(), verbose = TRUE, formats = c("png", "pdf"),
     response_method = c("ale", "pdp"), prepare_only = FALSE,
-    deconfound = NULL, deconfound_raster = NULL) {
+    explanation = NULL, explanation_raster = NULL) {
   if (!is.environment(getOption("castSDM.fit_identity_cache"))) {
     identity_options <- options(castSDM.fit_identity_cache = new.env(parent = emptyenv()))
     on.exit(options(identity_options), add = TRUE)
@@ -141,43 +140,20 @@ cast_figures <- function(object, comparison, output_dir = NULL,
       (prepare_only && isTRUE(render_only)))
     cli::cli_abort("prepare_only must be TRUE or FALSE and cannot be combined with render_only.")
 
-  products <- .cast_figure_products(include)
-  if (!inherits(object, "cast_result") || !inherits(comparison, "cast_comparison"))
-    cli::cli_abort("Supply a cast_result and its cast_comparison.")
-  if (!is.character(scenario) || length(scenario) != 1L || !scenario %in% names(comparison$results))
-    cli::cli_abort("scenario must name a saved comparison scenario.")
   basemap <- match.arg(basemap)
-  for (pkg in c("ggplot2", "patchwork", "sf", "terra", "scales", "ragg"))
-    check_suggested(pkg, "for the complete figure collection")
-  if (!is.character(formats) || !length(formats) || anyNA(formats) ||
-      any(!formats %in% c("png", "pdf", "svg", "tiff")))
-    cli::cli_abort("formats must contain png, pdf, svg or tiff.")
-  formats <- unique(formats)
-  if ("svg" %in% formats) check_suggested("svglite", "for editable SVG figures")
-  width_mm <- .cast_check_scalar(width_mm, "width_mm", lower = 40)
-  dpi <- .cast_check_scalar(dpi, "dpi", lower = 72, integer = TRUE)
-  response_grid <- .cast_check_scalar(response_grid, "response_grid", lower = 2, integer = TRUE)
-  display_resolution <- .cast_check_scalar(display_resolution, "display_resolution", lower = .0001)
-  if (!is.null(current) && !inherits(current, "SpatRaster") && !is.character(current))
-    cli::cli_abort("current must be a raw predictor SpatRaster or raster file path(s).")
-  if (is.list(future) && !inherits(future, "SpatRaster")) {
-    if (!scenario %in% names(future)) cli::cli_abort("The future list must contain the reporting scenario.")
-    value <- future[[scenario]]
-  } else value <- future
-  if (!is.null(value) && !inherits(value, "SpatRaster") && !is.character(value))
-    cli::cli_abort("future must contain raw predictor SpatRaster objects or raster file path(s).")
-  if (!is.null(attribution) && (!inherits(attribution, "cast_attribution") ||
-      !identical(attribution$weights, comparison$weights)))
-    cli::cli_abort("attribution must be a cast_attribution with the comparison's frozen model weights.")
-  if (!is.null(deconfound) && !inherits(deconfound, "cast_deconfound"))
-    cli::cli_abort("deconfound must be a cast_deconfound object from cast_deconfound().")
-  if (!is.null(deconfound_raster) && !inherits(deconfound_raster, "SpatRaster") &&
-      (!is.character(deconfound_raster) || length(deconfound_raster) != 1L || !file.exists(deconfound_raster)))
-    cli::cli_abort("deconfound_raster must be a SpatRaster or an existing GeoTIFF path from cast_deconfound_raster().")
-  requested_drivers <- include[grepl("^[DE]_", include)]
-  known_drivers <- as.vector(outer(c("D_", "E_"), attribution$drivers %||% unlist(comparison$groups, use.names = FALSE), paste0))
-  if (length(setdiff(requested_drivers, known_drivers)))
-    cli::cli_abort("Unknown driver figure: {.val {setdiff(requested_drivers, known_drivers)}}. Choose a fitted scenario driver or include = 'drivers'.")
+  validated <- .cast_validate_figure_inputs(
+    object = object, comparison = comparison, scenario = scenario,
+    include = include, formats = formats, current = current, future = future,
+    attribution = attribution, explanation = explanation,
+    explanation_raster = explanation_raster, width_mm = width_mm, dpi = dpi,
+    response_grid = response_grid, display_resolution = display_resolution
+  )
+  products <- validated$products
+  formats <- validated$formats
+  width_mm <- validated$width_mm
+  dpi <- validated$dpi
+  response_grid <- validated$response_grid
+  display_resolution <- validated$display_resolution
   if (is.null(output_dir)) output_dir <- if (!is.null(object$output_dir))
     file.path(dirname(object$output_dir), "figures") else tempfile("cast-figures-")
   if (is.null(getOption("castSDM.figure_map_cache"))) {
@@ -210,8 +186,8 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     display_resolution, resources, verbose, products = products, response_method = response_method,
     response_variables = response_request$variables, response_types = response_request$types,
     display_request = .cast_figure_display_request(include))
-  data$deconfound <- deconfound
-  data$deconfound_raster <- deconfound_raster
+  data$explanation <- explanation
+  data$explanation_raster <- explanation_raster
   phase_times <- data.frame(phase = "numerical_products",
     started = format(phase_start, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     elapsed_s = proc.time()[["elapsed"]]-phase_clock, status = "completed")
@@ -246,7 +222,7 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     display_coverage = data$display_coverage,
     support_scope = comparison$support_scope,
     gam_concurvity = data$diagnostics$gam_concurvity,
-    deconfound_diagnostics = if (!is.null(data$deconfound)) data$deconfound$diagnostics else NULL,
+    explanation_summary = if (!is.null(data$explanation)) data$explanation$summary else NULL,
     model_weights = data.frame(model = names(comparison$weights), weight = as.numeric(comparison$weights)),
     figure_provenance = data.frame(key = c("training_software_version", "figure_software_version",
       "report_scenario", "native_binary_threshold", "display_resolution_degrees", "display_resampling",
@@ -304,7 +280,8 @@ cast_figures <- function(object, comparison, output_dir = NULL,
     }
     keys <- vapply(paths, function(path) .cast_digest(list(render_seed, name, spec$height_mm,
       tools::file_ext(path), if (name == "03_environmental_driver" || grepl("^[DE]_", name)) .cast_digest(data$attribution),
-      if (name %in% c("05a_deconfound_diagnostics", "05b_deconfound_curves", "05c_deconfound_maps")) .cast_digest(list(data$deconfound$max_ident_err, data$deconfound$diagnostics, data$deconfound_raster)),
+      if (name %in% c("05a_explain_distribution", "05b_explain_summary")) .cast_digest(data$explanation$summary),
+      if (name == "05c_explain_maps") .cast_digest(data$explanation_raster$summary),
       if (name == "09_extrapolation_mess") unname(tools::md5sum(data$mess_display)))), character(1))
     reusable <- rep(FALSE, length(paths))
     previous_rows <- rep(NA_integer_, length(paths))
@@ -414,4 +391,49 @@ print.cast_figures <- function(x, ...) {
   cli::cli_inform("{length(unique(x$status$figure))} figure sets; {sum(x$status$status == 'written_not_visually_checked')} files written; {sum(x$status$status == 'unavailable')} unavailable outputs recorded.")
   cli::cli_inform("Figures, source tables and export status: {.path {x$output_dir}}")
   invisible(x)
+}
+
+.cast_validate_figure_inputs <- function(object, comparison, scenario, include, formats,
+                                         current, future, attribution, explanation,
+                                         explanation_raster, width_mm, dpi,
+                                         response_grid, display_resolution) {
+  products <- .cast_figure_products(include)
+  if (!inherits(object, "cast_result") || !inherits(comparison, "cast_comparison"))
+    cli::cli_abort("Supply a cast_result and its cast_comparison.")
+  if (!is.character(scenario) || length(scenario) != 1L || !scenario %in% names(comparison$results))
+    cli::cli_abort("scenario must name a saved comparison scenario.")
+  for (pkg in c("ggplot2", "patchwork", "sf", "terra", "scales", "ragg"))
+    check_suggested(pkg, "for the complete figure collection")
+  if (!is.character(formats) || !length(formats) || anyNA(formats) ||
+      any(!formats %in% c("png", "pdf", "svg", "tiff")))
+    cli::cli_abort("formats must contain png, pdf, svg or tiff.")
+  formats <- unique(formats)
+  if ("svg" %in% formats) check_suggested("svglite", "for editable SVG figures")
+  width_mm <- .cast_check_scalar(width_mm, "width_mm", lower = 40)
+  dpi <- .cast_check_scalar(dpi, "dpi", lower = 72, integer = TRUE)
+  response_grid <- .cast_check_scalar(response_grid, "response_grid", lower = 2, integer = TRUE)
+  display_resolution <- .cast_check_scalar(display_resolution, "display_resolution", lower = .0001)
+  if (!is.null(current) && !inherits(current, "SpatRaster") && !is.character(current))
+    cli::cli_abort("current must be a raw predictor SpatRaster or raster file path(s).")
+  if (is.list(future) && !inherits(future, "SpatRaster")) {
+    if (!scenario %in% names(future)) cli::cli_abort("The future list must contain the reporting scenario.")
+    value <- future[[scenario]]
+  } else value <- future
+  if (!is.null(value) && !inherits(value, "SpatRaster") && !is.character(value))
+    cli::cli_abort("future must contain raw predictor SpatRaster objects or raster file path(s).")
+  if (!is.null(attribution) && (!inherits(attribution, "cast_attribution") ||
+      !identical(attribution$weights, comparison$weights)))
+    cli::cli_abort("attribution must be a cast_attribution with the comparison's frozen model weights.")
+  if (!is.null(explanation) && !inherits(explanation, "cast_explanation"))
+    cli::cli_abort("explanation must be a cast_explanation object from cast_explain().")
+  if (!is.null(explanation_raster) && !inherits(explanation_raster, "cast_explanation_raster"))
+    cli::cli_abort("explanation_raster must be a cast_explanation_raster object from cast_explain_raster().")
+  requested_drivers <- include[grepl("^[DE]_", include)]
+  known_drivers <- as.vector(outer(c("D_", "E_"), attribution$drivers %||% unlist(comparison$groups, use.names = FALSE), paste0))
+  if (length(setdiff(requested_drivers, known_drivers)))
+    cli::cli_abort("Unknown driver figure: {.val {setdiff(requested_drivers, known_drivers)}}. Choose a fitted scenario driver or include = 'drivers'.")
+  list(
+    products = products, formats = formats, width_mm = width_mm, dpi = dpi,
+    response_grid = response_grid, display_resolution = display_resolution
+  )
 }

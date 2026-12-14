@@ -1,4 +1,3 @@
-# AI-assisted development (2026-11-11); see inst/AI_ASSISTANCE.md.
 # File paths and ordinary parameters cross process boundaries; rasters do not.
 
 .cast_completed_case <- function(directory) {

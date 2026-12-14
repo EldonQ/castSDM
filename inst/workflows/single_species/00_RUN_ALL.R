@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # or Rscript 00_RUN_ALL.R [--dry-run | --design-only]
 local({
   sources <- vapply(sys.frames(), function(frame)

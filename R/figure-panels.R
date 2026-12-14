@@ -8,7 +8,6 @@
     ggplot2::theme(plot.margin = ggplot2::margin(6, 12, 6, 10))
 }
 
-# AI-assisted restoration; scope and verification: inst/AI_ASSISTANCE.md.
 # Reuses the established package cartography and the original paper layouts.
 .cast_figure_theme <- function() {
   theme_cast(base_size = 7) + ggplot2::theme(
@@ -386,19 +385,20 @@
       paste(support_note, refit_note,
         "Grey cells mix native positivity classes. SD of paired model changes is not a confidence interval. Uncoloured basemap areas are unpredicted geographic context."))
   }, 82, !is.null(path))
-  if (!is.null(data$deconfound)) {
-    add("05a_deconfound_diagnostics", function() {
-      plot(data$deconfound, type = "diagnostics") + .cast_figure_theme()
+  if (!is.null(data$explanation)) {
+    add("05a_explain_distribution", function() {
+      plot(data$explanation, type = "distribution") + .cast_figure_theme()
+    }, 95, TRUE)
+    add("05b_explain_summary", function() {
+      plot(data$explanation, type = "summary") + .cast_figure_theme()
     }, 90, TRUE)
-    add("05b_deconfound_curves", function() {
-      plot(data$deconfound, type = "curves") + .cast_figure_theme()
-    }, 115, TRUE)
-    add("05c_deconfound_maps", function() {
-      plot(data$deconfound, type = "maps", raster = data$deconfound_raster,
-        basemap = basemap, display_resolution = data$display_resolution) &
+  }
+  if (!is.null(data$explanation_raster)) {
+    add("05c_explain_maps", function() {
+      plot(data$explanation_raster, type = "triptych",
+           basemap = basemap, display_resolution = data$display_resolution) &
         .cast_figure_theme()
-    }, 125, !is.null(data$deconfound_raster),
-    "Spatial+ map figure requires deconfound_raster from cast_deconfound_raster().")
+    }, 105, TRUE)
   }
   if (!paired) add("05_factorial_attribution", function() {
     plots <- list(.cast_figure_trend(cmp$binary, c("climate_main", "lulc_main", "joint_change", "interaction"),

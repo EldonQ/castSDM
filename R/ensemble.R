@@ -1,4 +1,4 @@
-﻿# Ensemble Core -----------------------------------------------------------------
+# Ensemble Core -----------------------------------------------------------------
 #
 # Pointwise ensemble construction: composite model scoring from nested CV
 # metrics, weight construction (score-power / min_score / fallback), the

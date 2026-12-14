@@ -1,4 +1,3 @@
-# AI-assisted maintenance (2026-11-07); scope and verification: inst/AI_ASSISTANCE.md.
 # Case-specific occurrence QC, domain and background preparation.
 # Numerical fitting, validation and scenario comparison belong to castSDM.
 `%||%` <- function(x, y) if (is.null(x) || !length(x)) y else x
