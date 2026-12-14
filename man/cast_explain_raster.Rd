@@ -17,6 +17,7 @@ cast_explain_raster(
   n_boot = 20L,
   folds = NULL,
   threshold = 0.8,
+  min_change = 0.01,
   subsample_frac = 0.8,
   env_change_var = NULL,
   mask = NULL,
@@ -66,8 +67,14 @@ Default \code{20L}.}
 Automatically reused from \code{object$cv$folds} when available.}
 
 \item{threshold}{Numeric in \verb{(0, 1]}. Direction-consistency threshold used to
-classify sites as \code{"reliable_increase"} or \code{"reliable_decrease"} versus
-\code{"uncertain"}. Default \code{0.80}.}
+classify substantive shifts as \code{"reliable_increase"} or \code{"reliable_decrease"}
+versus \code{"uncertain"}. Default \code{0.80}.}
+
+\item{min_change}{Numeric >= 0. Minimum absolute probability change
+\verb{|delta_p|} required to assign a directional confidence class; smaller
+shifts are labelled \code{"negligible_change"} (\code{code = 2}, displayed as
+\code{"No major change"}) to avoid highlighting trivial background noise. Set to
+\code{0} to classify all cells regardless of shift magnitude. Default \code{0.01}.}
 
 \item{subsample_frac}{Numeric fraction drawn per spatial-block-stratified
 refit. Default \code{0.80}.}

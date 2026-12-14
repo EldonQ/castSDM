@@ -7,7 +7,8 @@
 #' (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level smooth counterfactual climate
 #' attribution** (G-computation across `GAM + MaxEnt + GLM`) and **training-only
 #' smooth-peer consensus uncertainty zoning** (`0.70` resampling + `0.30` smooth
-#' peer voting) via [cast_explain()] and [cast_explain_raster()].
+#' peer voting) with negligible-change masking (`min_change = 0.01`) via
+#' [cast_explain()] and [cast_explain_raster()].
 #'
 #' @section Quick Start:
 #' ```

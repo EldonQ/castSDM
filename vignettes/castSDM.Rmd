@@ -113,9 +113,9 @@ plot(ex_pt, type = "distribution")
 ## 4. Streaming attribution and consensus reliability raster maps (`cast_explain_raster()`)
 
 Stream block-by-block across aligned `SpatRaster` stacks to produce environmental
-change, counterfactual suitability shift, continuous consensus scores, and
-three-tier reliability zones (`"reliable_increase"`, `"uncertain"`,
-`"reliable_decrease"`):
+change, climate-driven suitability change, continuous confidence scores, and
+four-category trend-confidence zones (`"reliable_increase"`, `"uncertain"`,
+`"reliable_decrease"`, `"negligible_change"` for `|delta_p| < min_change`):
 
 ```{r explain-raster, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 7.2, fig.height = 3.0}
 r_ex <- cast_explain_raster(

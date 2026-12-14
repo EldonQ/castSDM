@@ -1,3 +1,13 @@
+# castSDM 0.84.0
+
+- **Substantive Change Masking (`min_change = 0.01`) & Plain Ecological Labels**:
+  Added `min_change = 0.01` to `cast_explain()` and `cast_explain_raster()` so
+  trivial background suitability fluctuations (`|delta_p| < min_change`) are
+  labeled `"negligible_change"` (code `2`, displayed as `"No major change"`),
+  focusing directional confidence maps (`"Confident gain"`, `"Confident loss"`,
+  `"Uncertain"`) on ecologically meaningful shifts. Updated package plots to use
+  plain ecological terminology.
+
 # castSDM 0.83.0
 
 - **Continuous Smooth Counterfactual Attribution & 0.70/0.30 Smooth Consensus**:

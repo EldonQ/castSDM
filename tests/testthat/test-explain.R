@@ -71,14 +71,29 @@ test_that("cast_explain computes valid consistencies, tiers, summary, and ggplot
   ex <- cast_explain(
     fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
     data = dat, model = "gam", peer_models = peers,
-    mode = "both", n_boot = 5L, threshold = 0.80, seed = 21L, verbose = FALSE
+    mode = "both", n_boot = 5L, threshold = 0.80, min_change = 0, seed = 21L, verbose = FALSE
   )
 
   expect_true(all(ex$sites$resample_consistency >= 0 & ex$sites$resample_consistency <= 1))
   expect_true(all(ex$sites$unified_consistency >= 0 & ex$sites$unified_consistency <= 1))
   expect_true(all(ex$sites$reliability_class %in% c("reliable_increase", "reliable_decrease", "uncertain")))
-  expect_equal(ex$summary$reliable_increase_share + ex$summary$reliable_decrease_share + ex$summary$uncertain_share,
+  expect_equal(ex$summary$reliable_increase_share + ex$summary$reliable_decrease_share +
+                 ex$summary$uncertain_share + ex$summary$negligible_share,
                rep(1, nrow(ex$summary)), tolerance = 1e-10)
+
+  ex_masked <- cast_explain(
+    fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
+    data = dat, model = "gam", peer_models = peers,
+    mode = "both", n_boot = 5L, threshold = 0.80, min_change = 0.01, seed = 21L, verbose = FALSE
+  )
+  expect_true(all(ex_masked$sites$reliability_class %in%
+                    c("reliable_increase", "reliable_decrease", "uncertain", "negligible_change")))
+  expect_true(all(
+    (abs(ex_masked$sites$delta_p) < 0.01) == (ex_masked$sites$reliability_class == "negligible_change")
+  ))
+  expect_equal(ex_masked$summary$reliable_increase_share + ex_masked$summary$reliable_decrease_share +
+                 ex_masked$summary$uncertain_share + ex_masked$summary$negligible_share,
+               rep(1, nrow(ex_masked$summary)), tolerance = 1e-10)
 
   expect_output(print(ex), "<cast_explanation>")
   expect_s3_class(summary(ex), "data.frame")
@@ -126,6 +141,8 @@ test_that("cast_explain_raster streams 5 layers and plots triptych cleanly", {
                c("env_change", "suitability_change", "resample_consistency",
                  "unified_consistency", "reliability_class"))
   expect_equal(rex$summary$n_valid, 400L)
+  expect_equal(rex$summary$reliable_increase_share + rex$summary$reliable_decrease_share +
+                 rex$summary$uncertain_share + rex$summary$negligible_share, 1, tolerance = 1e-10)
   expect_output(print(rex), "<cast_explanation_raster>")
 
   p <- plot(rex, type = "triptych", basemap = "none", display_resolution = 1.0)

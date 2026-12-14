@@ -8,7 +8,7 @@
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-General-purpose species distribution modeling toolkit organized as a four-stage workflow pairing a leak-free spatial SDM backbone (collinear/BIC variable screening, spatial block splitting, nested spatial CV, RF, MaxEnt, GAM, GLM, GBM, and multi-scenario suitability projection) with site-level counterfactual climate attribution via continuous smooth G-computation and training-only smooth-peer consensus uncertainty zoning (spatial-block resampling weighted 0.70 plus smooth peer voting weighted 0.30). Streams standardized suitability, climate attribution, and three-class reliability maps across large rasters, paired with an interactive Shiny explorer.
+General-purpose species distribution modeling toolkit organized as a four-stage workflow pairing a leak-free spatial SDM backbone (collinear/BIC variable screening, spatial block splitting, nested spatial CV, RF, MaxEnt, GAM, GLM, GBM, and multi-scenario suitability projection) with site-level counterfactual climate attribution via continuous smooth G-computation and training-only smooth-peer consensus uncertainty zoning (spatial-block resampling weighted 0.70 plus smooth peer voting weighted 0.30). Streams standardized suitability, climate attribution, and three-class directional trend confidence and negligible-change screening across large rasters, paired with an interactive Shiny explorer.
 }
 \seealso{
 Useful links:

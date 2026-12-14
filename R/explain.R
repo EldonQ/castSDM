@@ -256,34 +256,47 @@
 #'
 #' @keywords internal
 #' @noRd
-.cast_classify_reliability <- function(unified_cons, delta_link, threshold) {
-  is_rel <- is.finite(unified_cons) & unified_cons >= threshold
+.cast_classify_reliability <- function(unified_cons,
+                                       delta_link,
+                                       threshold,
+                                       delta_p = NULL,
+                                       min_change = 0.01) {
+  is_neg <- if (is.finite(min_change) && min_change > 0 && !is.null(delta_p)) {
+    is.finite(delta_p) & abs(delta_p) < min_change
+  } else {
+    rep(FALSE, length(unified_cons))
+  }
+  is_rel <- !is_neg & is.finite(unified_cons) & unified_cons >= threshold
   code <- ifelse(
-    is_rel & delta_link > 0, 1,
-    ifelse(is_rel & delta_link < 0, -1, 0)
+    is_neg, 2,
+    ifelse(is_rel & delta_link > 0, 1,
+           ifelse(is_rel & delta_link < 0, -1, 0))
   )
   label <- ifelse(
-    code > 0, "reliable_increase",
-    ifelse(code < 0, "reliable_decrease", "uncertain")
+    code == 2, "negligible_change",
+    ifelse(code > 0, "reliable_increase",
+           ifelse(code < 0, "reliable_decrease", "uncertain"))
   )
   list(label = label, code = code)
 }
 
-#' Shared Colorblind-Safe Palette for Direction-Reliability Maps and Plots
+#' Shared Colorblind-Safe Palette for Trend-Confidence Maps and Plots
 #'
 #' @keywords internal
 #' @noRd
-.cast_explain_palette <- function(uncertain_col = "#D1D5DB") {
+.cast_explain_palette <- function(uncertain_col = "#94A3B8") {
   list(
     colors = c(
       reliable_increase = "#1B7837",
       uncertain = uncertain_col,
-      reliable_decrease = "#762A83"
+      reliable_decrease = "#762A83",
+      negligible_change = "#F1F5F9"
     ),
     labels = c(
-      reliable_increase = "Reliable increase",
+      reliable_increase = "Confident gain",
       uncertain = "Uncertain",
-      reliable_decrease = "Reliable decrease"
+      reliable_decrease = "Confident loss",
+      negligible_change = "No major change"
     )
   )
 }
@@ -453,6 +466,7 @@
                                        fut_df,
                                        q_vars,
                                        threshold = 0.80,
+                                       min_change = 0.01,
                                        base_cache = NULL) {
   env_vars <- ens$env_vars
   X_base <- as.data.frame(base_df[, env_vars, drop = FALSE], check.names = FALSE)
@@ -502,7 +516,10 @@
     engine_cons
   }
 
-  rel <- .cast_classify_reliability(unified_cons, delta_link, threshold)
+  rel <- .cast_classify_reliability(
+    unified_cons, delta_link, threshold,
+    delta_p = delta_p, min_change = min_change
+  )
 
   list(
     delta_p = delta_p,
@@ -556,8 +573,13 @@
 #' @param folds Optional integer vector of spatial block labels for `data`.
 #'   Automatically reused from `object$cv$folds` when available.
 #' @param threshold Numeric in `(0, 1]`. Direction-consistency threshold used to
-#'   classify sites as `"reliable_increase"` or `"reliable_decrease"` versus
-#'   `"uncertain"`. Default `0.80`.
+#'   classify substantive shifts as `"reliable_increase"` or `"reliable_decrease"`
+#'   versus `"uncertain"`. Default `0.80`.
+#' @param min_change Numeric >= 0. Minimum absolute probability change
+#'   `|delta_p|` required to assign a directional confidence class; smaller
+#'   shifts are labelled `"negligible_change"` (`code = 2`, displayed as
+#'   `"No major change"`) to avoid highlighting trivial background noise. Set to
+#'   `0` to classify all cells regardless of shift magnitude. Default `0.01`.
 #' @param subsample_frac Numeric fraction drawn per spatial-block-stratified
 #'   refit. Default `0.80`.
 #' @param seed Integer RNG seed for deterministic resampling. Default `42L`.
@@ -567,8 +589,9 @@
 #'   - `sites`: data.frame of site-level counterfactual shifts (`delta_p`,
 #'     `delta_link`), `resample_consistency`, `engine_consistency`,
 #'     `unified_consistency`, and `reliability_class`.
-#'   - `summary`: data.frame summarizing mean response, reliable map coverage,
-#'     and overall reliability grade (`"high"`, `"moderate"`, `"low"`) per term.
+#'   - `summary`: data.frame summarizing mean response, directional confidence
+#'     shares (`reliable_increase_share`, `reliable_decrease_share`,
+#'     `uncertain_share`, `negligible_share`), and overall grade per term.
 #'
 #' @references
 #' Arel-Bundock, V., Greifer, N., & Heiss, A. (2024). How to interpret
@@ -592,6 +615,7 @@ cast_explain <- function(object,
                          n_boot = 20L,
                          folds = NULL,
                          threshold = 0.80,
+                         min_change = 0.01,
                          subsample_frac = 0.80,
                          seed = 42L,
                          verbose = TRUE) {
@@ -635,7 +659,8 @@ cast_explain <- function(object,
     qv <- questions[[q_nm]]
     sc <- .cast_score_counterfactual(
       ens, base_df = newdata, fut_df = future_data,
-      q_vars = qv, threshold = threshold, base_cache = base_cache
+      q_vars = qv, threshold = threshold, min_change = min_change,
+      base_cache = base_cache
     )
     base_cache <- sc$base_cache
     env_var <- qv[1L]
@@ -662,7 +687,12 @@ cast_explain <- function(object,
     }
     site_frames[[q_nm]] <- df_q
 
-    m_u <- mean(sc$unified_consistency, na.rm = TRUE)
+    active_idx <- sc$reliability_class != "negligible_change"
+    m_u <- if (any(active_idx)) {
+      mean(sc$unified_consistency[active_idx], na.rm = TRUE)
+    } else {
+      mean(sc$unified_consistency, na.rm = TRUE)
+    }
     grade <- if (!is.finite(m_u)) NA_character_ else if (m_u >= 0.85) "high" else if (m_u >= 0.70) "moderate" else "low"
     sum_rows[[q_nm]] <- data.frame(
       term = q_nm,
@@ -676,10 +706,11 @@ cast_explain <- function(object,
       mean_engine_consistency = mean(sc$engine_consistency, na.rm = TRUE),
       mean_unified_consistency = m_u,
       scenario_mean_consistency = sc$scenario_mean_consistency,
-      reliable_share = mean(sc$unified_consistency >= threshold, na.rm = TRUE),
+      reliable_share = mean(sc$reliability_class %in% c("reliable_increase", "reliable_decrease"), na.rm = TRUE),
       reliable_increase_share = mean(sc$reliability_class == "reliable_increase", na.rm = TRUE),
       reliable_decrease_share = mean(sc$reliability_class == "reliable_decrease", na.rm = TRUE),
       uncertain_share = mean(sc$reliability_class == "uncertain", na.rm = TRUE),
+      negligible_share = mean(sc$reliability_class == "negligible_change", na.rm = TRUE),
       reliability_grade = grade,
       stringsAsFactors = FALSE
     )
@@ -694,6 +725,7 @@ cast_explain <- function(object,
       peer_weight = ens$peer_weight,
       vars = vars,
       threshold = threshold,
+      min_change = min_change,
       n_boot = ens$n_boot,
       n_boot_ok = length(ens$boot_list)
     ),
@@ -741,6 +773,7 @@ cast_explain_raster <- function(object,
                                 n_boot = 20L,
                                 folds = NULL,
                                 threshold = 0.80,
+                                min_change = 0.01,
                                 subsample_frac = 0.80,
                                 env_change_var = NULL,
                                 mask = NULL,
@@ -784,6 +817,7 @@ cast_explain_raster <- function(object,
   n_inc <- 0
   n_dec <- 0
   n_unc <- 0
+  n_neg <- 0
 
   t0 <- proc.time()[["elapsed"]]
   tryCatch({
@@ -805,7 +839,7 @@ cast_explain_raster <- function(object,
         sub_f <- df_f[ok, , drop = FALSE]
         sc <- .cast_score_counterfactual(
           ens, base_df = sub_c, fut_df = sub_f,
-          q_vars = vars, threshold = threshold
+          q_vars = vars, threshold = threshold, min_change = min_change
         )
         d_env <- as.numeric(sub_f[[env_change_var]]) - as.numeric(sub_c[[env_change_var]])
         cls_num <- sc$reliability_code
@@ -824,6 +858,7 @@ cast_explain_raster <- function(object,
         n_inc <- n_inc + sum(cls_num == 1)
         n_dec <- n_dec + sum(cls_num == -1)
         n_unc <- n_unc + sum(cls_num == 0)
+        n_neg <- n_neg + sum(cls_num == 2)
       }
       .cast_writer_block(writer, out_mat, first, count)
     }
@@ -848,11 +883,12 @@ cast_explain_raster <- function(object,
     reliable_increase_share = if (n_valid > 0) n_inc / n_valid else NA_real_,
     reliable_decrease_share = if (n_valid > 0) n_dec / n_valid else NA_real_,
     uncertain_share = if (n_valid > 0) n_unc / n_valid else NA_real_,
+    negligible_share = if (n_valid > 0) n_neg / n_valid else NA_real_,
     stringsAsFactors = FALSE
   )
   if (isTRUE(verbose)) {
     cli::cli_inform(
-      "Explanation raster written ({n_valid} valid cells in {round(elapsed_s, 1)} s; reliable share = {round(summ$reliable_share * 100, 1)}%): {.path {filename}}"
+      "Explanation raster written ({n_valid} valid cells in {round(elapsed_s, 1)} s; confident shift share = {round(summ$reliable_share * 100, 1)}%): {.path {filename}}"
     )
   }
 
@@ -863,6 +899,7 @@ cast_explain_raster <- function(object,
       vars = vars,
       env_change_var = env_change_var,
       threshold = threshold,
+      min_change = min_change,
       model = ens$primary_model,
       peer_models = names(ens$peer_list),
       peer_weight = ens$peer_weight
@@ -916,7 +953,7 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
   check_suggested("ggplot2", "for plotting cast_explanation objects")
   type <- match.arg(type)
   df <- x$sites
-  pal <- .cast_explain_palette("#D1D5DB")
+  pal <- .cast_explain_palette("#94A3B8")
 
   if (type == "distribution") {
     df$cls <- factor(df$reliability_class, levels = names(pal$colors))
@@ -927,12 +964,12 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
       ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#4B5563") +
       ggplot2::geom_point(alpha = 0.65, size = 1.6) +
       ggplot2::facet_wrap(~term, scales = "free_x") +
-      ggplot2::scale_color_manual(values = pal$colors, labels = pal$labels, name = "Reliability", drop = FALSE) +
+      ggplot2::scale_color_manual(values = pal$colors, labels = pal$labels, name = "Trend confidence", drop = FALSE) +
       ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
       ggplot2::labs(
-        title = "Counterfactual suitability shift vs. model consensus",
-        x = "Counterfactual suitability shift (G-computation)",
-        y = "Model consensus"
+        title = "Climate-driven suitability change vs. trend confidence",
+        x = "Climate-driven suitability change",
+        y = "Trend confidence"
       ) +
       ggplot2::theme_classic(base_size = 10) +
       ggplot2::theme(legend.position = "bottom")
@@ -943,15 +980,16 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
   long <- rbind(
     data.frame(term = sm$term, tier = "reliable_increase", share = sm$reliable_increase_share),
     data.frame(term = sm$term, tier = "uncertain", share = sm$uncertain_share),
-    data.frame(term = sm$term, tier = "reliable_decrease", share = sm$reliable_decrease_share)
+    data.frame(term = sm$term, tier = "reliable_decrease", share = sm$reliable_decrease_share),
+    data.frame(term = sm$term, tier = "negligible_change", share = sm$negligible_share %||% 0)
   )
   long$tier <- factor(long$tier, levels = names(pal$colors))
   ggplot2::ggplot(long, ggplot2::aes(x = .data$term, y = .data$share, fill = .data$tier)) +
     ggplot2::geom_col(width = 0.62, color = "#222222", linewidth = 0.3) +
-    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Reliability zone", drop = FALSE) +
+    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Trend confidence", drop = FALSE) +
     ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
     ggplot2::labs(
-      title = "Site-level consensus reliability breakdown",
+      title = "Site-level trend confidence breakdown",
       x = NULL, y = "Share of evaluated sites"
     ) +
     ggplot2::theme_classic(base_size = 10) +
@@ -1038,18 +1076,19 @@ plot.cast_explanation_raster <- function(x,
     }
     .cast_map_surface(
       df, "val", sc_fn,
-      title = "Counterfactual climate shift (G-computation)",
-      legend_name = "Delta S",
+      title = "Climate-driven suitability change",
+      legend_name = "Suitability change",
       cell_size = res_xy, basemap = basemap, raster = TRUE
     )
   }
 
   build_rel <- function() {
     df <- to_df("reliability_class", "near")
-    pal <- .cast_explain_palette("#E5E7EB")
+    pal <- .cast_explain_palette("#94A3B8")
     df$val_chr <- factor(
-      ifelse(df$val > 0.5, "reliable_increase",
-             ifelse(df$val < -0.5, "reliable_decrease", "uncertain")),
+      ifelse(df$val > 1.5, "negligible_change",
+             ifelse(df$val > 0.5, "reliable_increase",
+                    ifelse(df$val < -0.5, "reliable_decrease", "uncertain"))),
       levels = names(pal$colors)
     )
     sc_fn <- function(guide) {
@@ -1061,7 +1100,7 @@ plot.cast_explanation_raster <- function(x,
     }
     .cast_map_surface(
       df, "val_chr", sc_fn,
-      title = sprintf("Model consensus reliability (>=%.0f%%)", x$threshold * 100),
+      title = sprintf("Trend confidence (>=%.0f%%)", x$threshold * 100),
       legend_name = NULL,
       cell_size = res_xy, basemap = basemap, raster = TRUE
     )
