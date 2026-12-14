@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 276" width="240" height="276" role="img" aria-label="castSDM hex logo">
+  <defs>
+    <linearGradient id="hexBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+    <linearGradient id="shiftGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F4D92"/>
+      <stop offset="100%" stop-color="#2A9D8F"/>
+    </linearGradient>
+    <clipPath id="innerHex">
+      <polygon points="120,22 220.4,80 220.4,196 120,254 19.6,196 19.6,80"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer Hex Border & Subtle Card Fill (clean on both light and dark GitHub themes) -->
+  <polygon points="120,10 230.8,74 230.8,202 120,266 9.2,202 9.2,74"
+           fill="url(#hexBg)" stroke="#0F2942" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="120,22 220.4,80 220.4,196 120,254 19.6,196 19.6,80"
+           fill="none" stroke="#CBD5E1" stroke-width="1.5" stroke-linejoin="round"/>
+
+  <!-- Subtle Ecological Niche Contour Arcs -->
+  <g clip-path="url(#innerHex)" fill="none" stroke="#CBD5E1" stroke-width="2.2" stroke-linecap="round">
+    <path d="M 28 118 Q 112 52 212 96"/>
+    <path d="M 30 144 Q 118 82 210 124" opacity="0.65"/>
+  </g>
+
+  <!-- Held-Fixed Local Covariates Reference Axis -->
+  <line x1="74" y1="148" x2="156" y2="148"
+        stroke="#94A3B8" stroke-width="2.4" stroke-dasharray="4.5 4.5" stroke-linecap="round"/>
+  <circle cx="160" cy="148" r="4" fill="#94A3B8"/>
+
+  <!-- G-Computation Counterfactual Shift Trajectory -->
+  <path d="M 74 148 C 98 118, 122 98, 152 86"
+        fill="none" stroke="url(#shiftGrad)" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Baseline Node -->
+  <circle cx="74" cy="148" r="9.5" fill="#FFFFFF" stroke="#0F2942" stroke-width="3.6"/>
+
+  <!-- Verified Counterfactual & Consistency Node -->
+  <circle cx="160" cy="83" r="18" fill="#2A9D8F" fill-opacity="0.16"/>
+  <circle cx="160" cy="83" r="10.5" fill="#2A9D8F" stroke="#0F2942" stroke-width="2.6"/>
+  <path d="M 155.2 83.2 L 158.6 86.6 L 165.4 79.4"
+        fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Minimal Divider -->
+  <line x1="56" y1="176" x2="184" y2="176" stroke="#CBD5E1" stroke-width="1.4" stroke-linecap="round"/>
+
+  <!-- Wordmark -->
+  <text x="120" y="212" text-anchor="middle"
+        font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+        font-size="33" letter-spacing="0.4">
+    <tspan font-weight="500" fill="#0F2942">cast</tspan><tspan font-weight="800" fill="#0F4D92">SDM</tspan>
+  </text>
+</svg>

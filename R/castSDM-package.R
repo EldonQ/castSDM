@@ -10,14 +10,16 @@
 #'
 #' @section Quick Start:
 #' ```
-#' protocol <- cast_protocol(
-#'   models = c("rf", "maxent", "gam"),
-#'   select_method = "collinear_bic",
-#'   cv_k = 5, num_threads = 4
-#' )
-#' run <- cast_run(species_data, protocol = protocol)
-#' ex <- cast_explain(run, newdata = site_now, future_data = site_future)
-#' r_ex <- cast_explain_raster(run, current_raster, future_raster, filename = "explain.tif")
+#' # Stage 1-2: Leak-free screening, multi-engine fitting & spatial evaluation
+#' sel <- cast_select(train_df, response = "presence", method = "collinear_bic")
+#' fit <- cast_fit(train_df, screen = sel, models = c("gam", "maxent", "rf"))
+#' ev  <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
+#'
+#' # Stage 3-4: Site-specific G-computation & spatial direction reliability maps
+#' ex <- cast_explain(fit, newdata = cur_pts, future_data = fut_pts,
+#'                    data = train_df, mode = "both")
+#' r_ex <- cast_explain_raster(fit, current_raster, future_raster,
+#'                             data = train_df, filename = "explain.tif")
 #' plot(r_ex, type = "triptych")
 #' ```
 #'

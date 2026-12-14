@@ -1,8 +1,8 @@
 ---
-title: "Spatial Deconfounding for Causal Species Distribution Models with castSDM"
+title: "Counterfactual Environmental Explanation and Spatial Reliability with castSDM"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Spatial Deconfounding for Causal Species Distribution Models with castSDM}
+  %\VignetteIndexEntry{Counterfactual Environmental Explanation and Spatial Reliability with castSDM}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -12,34 +12,22 @@ has_deps <- all(vapply(
   c("terra", "ranger", "maxnet", "mgcv"),
   requireNamespace, logical(1), quietly = TRUE
 ))
-kn_ok <- has_deps
 knitr::opts_chunk$set(
-  eval = kn_ok,
+  eval = has_deps,
   collapse = TRUE,
   comment = "#>"
 )
 ```
 
-`castSDM` is a general-purpose species distribution modeling (SDM) toolkit
-pairing a leak-free spatial SDM backbone (`rf`, `maxent`, `gam`) with
-**`mgcv`-native Nonlinear Spatial+ Spatial Deconfounding** (Dupont, Wood &
-Augustin 2022 *Biometrics*; Dupont & Augustin 2024 *JABES*; Gilbert et al. 2026
-*JRSS-A*). Correlative SDMs often conflate smooth unmeasured spatial
-processes (dispersal barriers, biogeographic history, sampling intensity) with
-environmental suitability, distorting response curves and biasing future-climate
-projections. `cast_deconfound()` separates the spatial confounder field $g(s)$
-from nonlinear environmental responses $h_j(X_j)$:
-
-1. **Causal Identifiability Diagnostic ($R^2_{\text{local}}$)**: Quantifies the
-   share of each predictor's variance orthogonal to smooth geography and warns
-   when spatial collinearity weakens causal identifiability.
-2. **Debiased Nonlinear Response Curves**: Fits a deconfounded spatial GAM via
-   `mgcv::smoothCon()` + `gam(..., paraPen = ...)` and evaluates unconfounded
-   curves with analytical 95% confidence bands alongside a matched naive GAM.
-3. **Decoupled Raster Mapping (`cast_deconfound_raster()`)**: Streams float32
-   ZSTD GeoTIFF layers for the stripped spatial confounder `g_confounder`, pure
-   abiotic niche suitability `suitability_env`, causal climate shift
-   `delta_causal`, and `confounding_bias` (`delta_naive - delta_causal`).
+`castSDM` pairs a leak-free, four-stage species distribution modeling (SDM)
+backbone (`RF`, `MaxEnt`, `GAM`) with **site-specific G-computation
+counterfactual environmental explanation** (`cast_explain()`,
+`cast_explain_raster()`) and **training-only spatial direction reliability**
+diagnostics. Rather than replacing standard SDM screening, cross-validation,
+and scenario projection, `castSDM` sits cleanly downstream to isolate single-
+and joint-driver suitability shifts at each site's observed local conditions and
+flag zones where predictions remain stable across spatial-block resamples and
+peer algorithms.
 
 ## 1. Load the bundled real-data example
 
@@ -49,56 +37,108 @@ library(terra)
 
 ext_dir <- system.file("extdata/schizothoracinae", package = "castSDM")
 ex <- readRDS(file.path(ext_dir, "records.rds"))
-at <- ex$partition == "train"
-train_df <- ex$data[at, c("lon", "lat", "presence", ex$variables)]
+train_idx <- ex$partition == "train"
+test_idx  <- ex$partition == "holdout"
+train_df  <- ex$data[train_idx, c("lon", "lat", "presence", ex$variables)]
+test_df   <- ex$data[test_idx,  c("lon", "lat", "presence", ex$variables)]
+fold_tr   <- ex$fold[train_idx]
+fut_holdout <- ex$future[test_idx, ex$variables]
 current_r <- rast(file.path(ext_dir, "current.tif"))
 future_r  <- rast(file.path(ext_dir, "future.tif"))
 ```
 
-## 2. Screen predictors and fit a frozen SDM ensemble
+## 2. Standard leak-free screening, model fitting, and evaluation
 
-```{r fit-models}
-screen <- cast_select(train_df, method = "collinear", env_vars = ex$variables,
-                      verbose = FALSE)
+Screen predictors exclusively on `train_df` with collinearity pruning and BIC
+selection, fit pure-environment `GAM`, `MaxEnt`, and `RF` models, and evaluate
+on the held-out spatial partition:
+
+```{r fit-eval}
+screen <- cast_select(
+  train_df,
+  response = "presence",
+  method = "collinear_bic",
+  env_vars = ex$variables,
+  verbose = FALSE
+)
+screen$selected
+
 fit <- cast_fit(
   train_df,
   screen = screen,
-  models = c("rf", "maxent", "gam"),
+  models = c("gam", "maxent", "rf"),
   rf_ntree = 200L,
   maxent_classes = "lq",
-  gam_backend = "bam",
+  gam_backend = "gam",
   seed = 42L,
   verbose = FALSE
 )
+
+ev <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
+ev$metrics[, c("model", "auc_mean", "tss_mean", "tss_threshold")]
 ```
 
-## 3. Nonlinear Spatial+ Deconfounding (`cast_deconfound()`)
+## 3. Site-level G-computation explanation and reliability (`cast_explain()`)
 
-```{r deconfound}
-dc <- cast_deconfound(
-  train_df,
-  covariates = fit$env_vars,
-  k_x = 6L,
-  k_s = 40L,
+Intervene on one or more dynamic climate predictors (`vars`) while holding all
+non-target local site covariates fixed at their observed values, then measure
+sign consistency across spatial-block-stratified repeated refits (`n_boot`) and
+peer SDM engines:
+
+```{r explain-sites, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE), fig.width = 6.5, fig.height = 3.8}
+keep <- seq_len(min(150L, nrow(test_df)))
+site_now <- test_df[keep, , drop = FALSE]
+site_fut <- fut_holdout[keep, , drop = FALSE]
+
+clim_vars <- fit$env_vars
+ex_pt <- cast_explain(
+  fit,
+  newdata = site_now,
+  future_data = site_fut,
+  vars = clim_vars,
+  data = train_df,
+  model = "gam",
+  peer_models = c("maxent", "rf"),
+  folds = fold_tr,
+  mode = "both",
+  n_boot = 6L,
+  threshold = 0.80,
+  seed = 42L,
   verbose = FALSE
 )
-dc$diagnostics
+summary(ex_pt)
+plot(ex_pt, type = "distribution")
 ```
 
-Project the deconfounded niche, stripped spatial confounder, and future
-projection bias across `current_r` and `future_r`, and inspect diagnostics,
-curves, and maps via `plot()`:
+## 4. Streaming counterfactual and reliability raster maps (`cast_explain_raster()`)
 
-```{r deconfound-plot, eval = kn_ok && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 6.5, fig.height = 4.2}
-r_dc <- cast_deconfound_raster(dc, current_r[[fit$env_vars]], future_r[[fit$env_vars]],
-                               verbose = FALSE)
-attr(r_dc, "deconfound_summary")
+Stream block-by-block across aligned `SpatRaster` stacks to produce environmental
+change, G-computation suitability response, continuous consistency scores, and
+three-tier reliability classes (`"reliable_increase"`, `"uncertain"`,
+`"reliable_decrease"`):
 
-plot(dc, type = "diagnostics")
-plot(dc, type = "curves")
-plot(dc, type = "maps", raster = r_dc, basemap = "none", display_resolution = 50000)
+```{r explain-raster, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 7.2, fig.height = 3.0}
+r_ex <- cast_explain_raster(
+  fit,
+  current_raster = current_r[[fit$env_vars]],
+  future_raster = future_r[[clim_vars]],
+  vars = clim_vars,
+  data = train_df,
+  model = "gam",
+  peer_models = c("maxent", "rf"),
+  folds = fold_tr,
+  n_boot = 6L,
+  threshold = 0.80,
+  seed = 42L,
+  verbose = FALSE
+)
+print(r_ex)
+plot(r_ex, type = "triptych", basemap = "none", display_resolution = 0.25)
 ```
 
-## 4. Full spatial validation pipelines and Shiny explorer
+## 5. End-to-end protocols, optional Spatial+, and Shiny explorer
 
-Use `cast_run()`, `cast_compare()`, `cast_figures(..., deconfound = dc, deconfound_raster = r_dc)`, `cast_workflow()`, or `cast_app()` to execute full spatial cross-validation, multi-scenario comparisons, and interactive browser inspection.
+Use `cast_run()` with `cast_protocol()` for automated spatial cross-validation
+and multi-scenario runs, `cast_deconfound()` when exploring optional Nonlinear
+Spatial+ deconfounding, or `cast_app()` to launch the interactive browser
+explorer.

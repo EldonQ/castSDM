@@ -10,15 +10,15 @@ Authors@R: c(
       comment = c(ORCID = "0009-0002-6966-4633")
     )
   )
-Description: General-purpose species distribution modeling toolkit pairing a
-    standard, leak-free spatial SDM backbone (collinear/BIC screening, spatial
-    blocking, nested spatial CV, RF, MaxEnt, GAM) with unified G-computation
-    counterfactual environmental explanation and spatial explanation reliability
-    diagnostics via spatial-block repeated refitting and cross-engine response
-    direction consistency. Streams three core spatial outputs (environmental
-    change, suitability response, and response direction consistency maps) across
-    high-resolution rasters, alongside optional Nonlinear Spatial+ diagnostics
-    and an interactive Shiny explorer.
+Description: General-purpose species distribution modeling toolkit organized as a
+    four-stage workflow pairing a leak-free spatial SDM backbone (collinear/BIC
+    variable screening, spatial block splitting, nested spatial CV, RF, MaxEnt,
+    GAM, and multi-scenario suitability projection) with site-specific
+    G-computation counterfactual environmental explanation and spatial-block
+    repeated-refit plus cross-engine direction reliability diagnostics. Streams
+    standardized suitability, counterfactual response, and three-class
+    reliability maps across large rasters, alongside optional Nonlinear Spatial+
+    deconfounding and an interactive Shiny explorer.
 License: GPL (>= 3)
 URL: https://github.com/EldonQ/castSDM
 BugReports: https://github.com/EldonQ/castSDM/issues
