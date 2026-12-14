@@ -1,7 +1,7 @@
 Package: castSDM
 Type: Package
 Title: Counterfactual Explanation and Spatial Reliability for Species Distribution Models
-Version: 0.80.0
+Version: 0.81.0
 Authors@R: c(
     person(
             "Liqiang", "Q",
@@ -13,12 +13,12 @@ Authors@R: c(
 Description: General-purpose species distribution modeling toolkit organized as a
     four-stage workflow pairing a leak-free spatial SDM backbone (collinear/BIC
     variable screening, spatial block splitting, nested spatial CV, RF, MaxEnt,
-    GAM, and multi-scenario suitability projection) with site-specific
-    G-computation counterfactual environmental explanation and spatial-block
-    repeated-refit plus cross-engine direction reliability diagnostics. Streams
-    standardized suitability, counterfactual response, and three-class
-    reliability maps across large rasters, paired with an interactive Shiny
-    explorer.
+    GAM, and multi-scenario suitability projection) with site-level
+    counterfactual climate attribution via G-computation and training-only
+    model-consensus uncertainty zoning (spatial-block resampling plus peer-engine
+    voting). Streams standardized suitability, climate attribution, and
+    three-class reliability maps across large rasters, paired with an
+    interactive Shiny explorer.
 License: GPL (>= 3)
 URL: https://github.com/EldonQ/castSDM
 BugReports: https://github.com/EldonQ/castSDM/issues

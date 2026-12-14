@@ -1,3 +1,13 @@
+# castSDM 0.81.0
+
+- **Aligned Documentation & Plot Labels**: Streamlined package `DESCRIPTION`,
+  `README.md`, package vignette, roxygen documentation, and default
+  `plot.cast_explanation()` / `plot.cast_explanation_raster()` titles to use
+  standardized SDM counterfactual climate attribution and model-consensus
+  uncertainty zoning terminology, backed by the 20 virtual-species ground-truth
+  and 83 real-species standard holdout benchmarks. All 29 exported functions,
+  output columns, and numerical behaviors remain unchanged.
+
 # castSDM 0.80.0
 
 - **Unified Counterfactual Explanation & Spatial Reliability**: Added

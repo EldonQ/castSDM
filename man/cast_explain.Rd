@@ -4,7 +4,7 @@
 \alias{cast_explain}
 \alias{print.cast_explanation}
 \alias{summary.cast_explanation}
-\title{Counterfactual Environmental Explanation and Spatial Reliability}
+\title{Site-Level Counterfactual Climate Attribution and Model-Consensus Reliability}
 \usage{
 cast_explain(
   object,
@@ -87,8 +87,9 @@ and overall reliability grade (\code{"high"}, \code{"moderate"}, \code{"low"}) p
 Quantifies site-specific suitability responses to counterfactual
 environmental changes using G-computation (replacing only the target
 predictor(s) at each site while holding remaining site conditions fixed),
-and scores spatial explanation reliability via response-direction consistency
-across spatial-block-stratified repeated refits and peer SDM engines.
+and scores spatial prediction reliability via model-consensus direction
+agreement across spatial-block-stratified repeated refits and peer SDM
+engines.
 }
 \references{
 Arel-Bundock, V., Greifer, N., & Heiss, A. (2024). How to interpret

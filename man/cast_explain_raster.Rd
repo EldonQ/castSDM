@@ -3,7 +3,7 @@
 \name{cast_explain_raster}
 \alias{cast_explain_raster}
 \alias{print.cast_explanation_raster}
-\title{Stream G-Computation Explanation and Spatial Reliability Maps Across Rasters}
+\title{Stream Site-Level Climate Attribution and Consensus Reliability Maps}
 \usage{
 cast_explain_raster(
   object,

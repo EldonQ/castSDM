@@ -20,14 +20,13 @@ knitr::opts_chunk$set(
 ```
 
 `castSDM` pairs a leak-free, four-stage species distribution modeling (SDM)
-backbone (`RF`, `MaxEnt`, `GAM`) with **site-specific G-computation
-counterfactual environmental explanation** (`cast_explain()`,
-`cast_explain_raster()`) and **training-only spatial direction reliability**
-diagnostics. Rather than replacing standard SDM screening, cross-validation,
-and scenario projection, `castSDM` sits cleanly downstream to isolate single-
-and joint-driver suitability shifts at each site's observed local conditions and
-flag zones where predictions remain stable across spatial-block resamples and
-peer algorithms.
+backbone (`RF`, `MaxEnt`, `GAM`) with **site-level counterfactual climate
+attribution** (`cast_explain()`, `cast_explain_raster()`) via G-computation and
+**training-only model-consensus uncertainty zoning**. Rather than replacing
+standard SDM screening, cross-validation, and scenario projection, `castSDM`
+sits cleanly downstream to isolate single- and joint-driver suitability shifts
+under each site's observed non-climate habitat and flag zones where response
+directions remain consistent across spatial-block resamples and peer algorithms.
 
 ## 1. Load the bundled real-data example
 
@@ -78,11 +77,11 @@ ev <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
 ev$metrics[, c("model", "auc_mean", "tss_mean", "tss_threshold")]
 ```
 
-## 3. Site-level G-computation explanation and reliability (`cast_explain()`)
+## 3. Site-level counterfactual climate attribution and consensus (`cast_explain()`)
 
 Intervene on one or more dynamic climate predictors (`vars`) while holding all
 non-target local site covariates fixed at their observed values, then measure
-sign consistency across spatial-block-stratified repeated refits (`n_boot`) and
+model consensus across spatial-block-stratified repeated refits (`n_boot`) and
 peer SDM engines:
 
 ```{r explain-sites, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE), fig.width = 6.5, fig.height = 3.8}
@@ -110,11 +109,11 @@ summary(ex_pt)
 plot(ex_pt, type = "distribution")
 ```
 
-## 4. Streaming counterfactual and reliability raster maps (`cast_explain_raster()`)
+## 4. Streaming attribution and consensus reliability raster maps (`cast_explain_raster()`)
 
 Stream block-by-block across aligned `SpatRaster` stacks to produce environmental
-change, G-computation suitability response, continuous consistency scores, and
-three-tier reliability classes (`"reliable_increase"`, `"uncertain"`,
+change, counterfactual suitability shift, continuous consensus scores, and
+three-tier reliability zones (`"reliable_increase"`, `"uncertain"`,
 `"reliable_decrease"`):
 
 ```{r explain-raster, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 7.2, fig.height = 3.0}

@@ -427,13 +427,14 @@
   )
 }
 
-#' Counterfactual Environmental Explanation and Spatial Reliability
+#' Site-Level Counterfactual Climate Attribution and Model-Consensus Reliability
 #'
 #' Quantifies site-specific suitability responses to counterfactual
 #' environmental changes using G-computation (replacing only the target
 #' predictor(s) at each site while holding remaining site conditions fixed),
-#' and scores spatial explanation reliability via response-direction consistency
-#' across spatial-block-stratified repeated refits and peer SDM engines.
+#' and scores spatial prediction reliability via model-consensus direction
+#' agreement across spatial-block-stratified repeated refits and peer SDM
+#' engines.
 #'
 #' @param object A `cast_result` (from [cast_run()]) or `cast_fit` (from [cast_fit()]).
 #' @param newdata A `data.frame` of baseline site conditions containing all
@@ -599,7 +600,7 @@ cast_explain <- function(object,
   )
 }
 
-#' Stream G-Computation Explanation and Spatial Reliability Maps Across Rasters
+#' Stream Site-Level Climate Attribution and Consensus Reliability Maps
 #'
 #' Evaluates [cast_explain()] block-by-block across aligned `terra::SpatRaster`
 #' stacks of baseline and counterfactual/future conditions, returning a 5-layer
@@ -826,9 +827,9 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
       ggplot2::scale_color_manual(values = pal$colors, labels = pal$labels, name = "Reliability", drop = FALSE) +
       ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
       ggplot2::labs(
-        title = "Counterfactual suitability response vs. direction consistency",
-        x = "G-computation suitability shift",
-        y = "Direction consistency"
+        title = "Counterfactual suitability shift vs. model consensus",
+        x = "Counterfactual suitability shift (G-computation)",
+        y = "Model consensus"
       ) +
       ggplot2::theme_classic(base_size = 10) +
       ggplot2::theme(legend.position = "bottom")
@@ -844,10 +845,10 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
   long$tier <- factor(long$tier, levels = names(pal$colors))
   ggplot2::ggplot(long, ggplot2::aes(x = .data$term, y = .data$share, fill = .data$tier)) +
     ggplot2::geom_col(width = 0.62, color = "#222222", linewidth = 0.3) +
-    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Direction tier", drop = FALSE) +
+    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Reliability zone", drop = FALSE) +
     ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
     ggplot2::labs(
-      title = "Spatial explanation reliability breakdown",
+      title = "Site-level consensus reliability breakdown",
       x = NULL, y = "Share of evaluated sites"
     ) +
     ggplot2::theme_classic(base_size = 10) +
@@ -934,7 +935,7 @@ plot.cast_explanation_raster <- function(x,
     }
     .cast_map_surface(
       df, "val", sc_fn,
-      title = "Suitability response (G-computation)",
+      title = "Counterfactual climate shift (G-computation)",
       legend_name = "Delta S",
       cell_size = res_xy, basemap = basemap, raster = TRUE
     )
@@ -957,7 +958,7 @@ plot.cast_explanation_raster <- function(x,
     }
     .cast_map_surface(
       df, "val_chr", sc_fn,
-      title = sprintf("Direction consistency (>=%.0f%%)", x$threshold * 100),
+      title = sprintf("Model consensus reliability (>=%.0f%%)", x$threshold * 100),
       legend_name = NULL,
       cell_size = res_xy, basemap = basemap, raster = TRUE
     )
