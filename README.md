@@ -74,8 +74,8 @@ install.packages(c("mgcv", "maxnet", "ranger", "terra", "sf", "ggplot2", "patchw
 library(castSDM)
 library(terra)
 
-# Load bundled real-data example
-ext_dir   <- system.file("extdata/schizothoracinae", package = "castSDM")
+# Load bundled real-data example (Schizopygopsis pylzovi)
+ext_dir   <- system.file("extdata/schizopygopsis_pylzovi", package = "castSDM")
 ex        <- readRDS(file.path(ext_dir, "records.rds"))
 train_df  <- ex$data[ex$partition == "train", c("lon", "lat", "presence", ex$variables)]
 test_df   <- ex$data[ex$partition == "holdout", c("lon", "lat", "presence", ex$variables)]
@@ -87,15 +87,16 @@ future_r  <- rast(file.path(ext_dir, "future.tif"))
 sel <- cast_select(train_df, response = "presence", method = "collinear_bic",
                    env_vars = ex$variables)
 fit <- cast_fit(train_df, screen = sel, models = c("gam", "maxent", "rf"),
-                gam_backend = "gam", seed = 42)
+                gam_backend = ex$fit_settings$gam_backend, seed = 42)
 ev  <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
 
 # 2. Stage 3: Site-level G-computation & training-only direction reliability
+clim_vars <- intersect(ex$climate_vars, fit$env_vars)
 ex_pt <- cast_explain(
   fit,
   newdata = test_df[1:120, ],
   future_data = ex$future[ex$partition == "holdout", ][1:120, ],
-  vars = fit$env_vars,
+  vars = clim_vars,
   data = train_df,
   model = "gam",
   peer_models = c("maxent", "rf"),
@@ -111,8 +112,8 @@ plot(ex_pt, type = "distribution")
 r_ex <- cast_explain_raster(
   fit,
   current_raster = current_r[[fit$env_vars]],
-  future_raster = future_r[[fit$env_vars]],
-  vars = fit$env_vars,
+  future_raster = future_r[[clim_vars]],
+  vars = clim_vars,
   data = train_df,
   model = "gam",
   peer_models = c("maxent", "rf"),
@@ -124,7 +125,7 @@ r_ex <- cast_explain_raster(
 plot(r_ex, type = "triptych")
 ```
 
-For end-to-end automated spatial CV protocols and optional Nonlinear Spatial+ diagnostics, see `cast_run()`, `cast_protocol()`, `cast_deconfound()`, and the interactive explorer `cast_app()`.
+For end-to-end automated spatial CV protocols and standardized figure exports, see `cast_run()`, `cast_protocol()`, `cast_figures()`, and the interactive explorer `cast_app()`.
 
 ---
 

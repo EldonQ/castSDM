@@ -8,20 +8,21 @@
   `delta_link`) while quantifying response-direction reliability via
   spatial-block-stratified repeated refits and peer SDM engine agreement
   (`"reliable_increase"`, `"uncertain"`, `"reliable_decrease"`).
-- **Standard Four-Stage Pipeline Preserved**: Kept leak-free collinearity and
-  BIC screening (`cast_select()`), density-adaptive spatial blocking and
-  nested CV (`cast_cv()`), multi-engine fitting (`cast_fit()`), evaluation
-  (`cast_evaluate()`), and scenario projection (`cast_predict()`) intact while
-  integrating optional `deconfound` evaluation across CV folds and raster maps.
-- **Refactored Explanation Internals**: Consolidated `.cast_resolve_engine()`,
-  `.cast_fit_refits()`, `.cast_vote_ensemble()`, `.cast_classify_reliability()`,
-  `.cast_explain_palette()`, and `.cast_validate_explain_rasters()` in
-  `R/explain.R`, eliminating duplicate refit prediction passes during
-  counterfactual scoring.
+- **Updated Bundled Example Species (`Schizopygopsis pylzovi`)**: Replaced the
+  legacy `schizothoracinae` fixture with verified single-species data for
+  *Schizopygopsis pylzovi* (`extdata/schizopygopsis_pylzovi`, matching the
+  manuscript case study across `bio04`, `topo_chinadem_elev`, `bio02`, and
+  `bio15`).
+- **Package-Wide Simplification & Cleanup**: Removed the superseded
+  `cast_deconfound()` module, wired `cast_figures()` directly to
+  `cast_explain()` / `cast_explain_raster()` panels, dropped dead code
+  (`.cast_support_rows()`), removed duplicate refit prediction passes in
+  `R/explain.R`, consolidated 14 micro-files into parent modules, and
+  extracted helper functions across `cast_fit()`, `cast_evaluate()`,
+  `cast_run()`, and `cast_figures()`.
 - **Documentation & Visual Identity**: Added a minimalist vector hex logo
-  (`man/figures/logo.svg` and `man/figures/logo.png`), updated the package
-  vignette to the v0.80.0 counterfactual workflow, updated citation metadata,
-  and redesigned the GitHub `README.md`.
+  (`man/figures/logo.svg` and `man/figures/logo.png`), updated the vignette and
+  citation metadata, and redesigned the GitHub `README.md`.
 
 # castSDM 0.70.0
 

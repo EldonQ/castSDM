@@ -17,8 +17,8 @@ Description: General-purpose species distribution modeling toolkit organized as 
     G-computation counterfactual environmental explanation and spatial-block
     repeated-refit plus cross-engine direction reliability diagnostics. Streams
     standardized suitability, counterfactual response, and three-class
-    reliability maps across large rasters, alongside optional Nonlinear Spatial+
-    deconfounding and an interactive Shiny explorer.
+    reliability maps across large rasters, paired with an interactive Shiny
+    explorer.
 License: GPL (>= 3)
 URL: https://github.com/EldonQ/castSDM
 BugReports: https://github.com/EldonQ/castSDM/issues

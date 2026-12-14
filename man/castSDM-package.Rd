@@ -8,7 +8,7 @@
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-General-purpose species distribution modeling toolkit organized as a four-stage workflow pairing a leak-free spatial SDM backbone (collinear/BIC variable screening, spatial block splitting, nested spatial CV, RF, MaxEnt, GAM, and multi-scenario suitability projection) with site-specific G-computation counterfactual environmental explanation and spatial-block repeated-refit plus cross-engine direction reliability diagnostics. Streams standardized suitability, counterfactual response, and three-class reliability maps across large rasters, alongside optional Nonlinear Spatial+ deconfounding and an interactive Shiny explorer.
+General-purpose species distribution modeling toolkit organized as a four-stage workflow pairing a leak-free spatial SDM backbone (collinear/BIC variable screening, spatial block splitting, nested spatial CV, RF, MaxEnt, GAM, and multi-scenario suitability projection) with site-specific G-computation counterfactual environmental explanation and spatial-block repeated-refit plus cross-engine direction reliability diagnostics. Streams standardized suitability, counterfactual response, and three-class reliability maps across large rasters, paired with an interactive Shiny explorer.
 }
 \seealso{
 Useful links:

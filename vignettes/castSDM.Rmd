@@ -35,7 +35,7 @@ peer algorithms.
 library(castSDM)
 library(terra)
 
-ext_dir <- system.file("extdata/schizothoracinae", package = "castSDM")
+ext_dir <- system.file("extdata/schizopygopsis_pylzovi", package = "castSDM")
 ex <- readRDS(file.path(ext_dir, "records.rds"))
 train_idx <- ex$partition == "train"
 test_idx  <- ex$partition == "holdout"
@@ -69,7 +69,7 @@ fit <- cast_fit(
   models = c("gam", "maxent", "rf"),
   rf_ntree = 200L,
   maxent_classes = "lq",
-  gam_backend = "gam",
+  gam_backend = ex$fit_settings$gam_backend,
   seed = 42L,
   verbose = FALSE
 )
@@ -90,7 +90,7 @@ keep <- seq_len(min(150L, nrow(test_df)))
 site_now <- test_df[keep, , drop = FALSE]
 site_fut <- fut_holdout[keep, , drop = FALSE]
 
-clim_vars <- fit$env_vars
+clim_vars <- intersect(ex$climate_vars, fit$env_vars)
 ex_pt <- cast_explain(
   fit,
   newdata = site_now,
@@ -136,9 +136,9 @@ print(r_ex)
 plot(r_ex, type = "triptych", basemap = "none", display_resolution = 0.25)
 ```
 
-## 5. End-to-end protocols, optional Spatial+, and Shiny explorer
+## 5. End-to-end protocols, figure export, and Shiny explorer
 
 Use `cast_run()` with `cast_protocol()` for automated spatial cross-validation
-and multi-scenario runs, `cast_deconfound()` when exploring optional Nonlinear
-Spatial+ deconfounding, or `cast_app()` to launch the interactive browser
-explorer.
+and multi-scenario runs, `cast_figures()` to export standardized publication
+panels (including `explanation` and `explanation_raster`), or `cast_app()` to
+launch the interactive browser explorer.
