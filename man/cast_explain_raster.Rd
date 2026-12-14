@@ -12,7 +12,7 @@ cast_explain_raster(
   vars = NULL,
   data = NULL,
   model = "gam",
-  peer_models = c("maxent", "rf"),
+  peer_models = c("maxent", "rf", "glm", "gbm"),
   n_boot = 20L,
   folds = NULL,
   threshold = 0.8,
@@ -45,10 +45,10 @@ variables shared by \code{fit$env_vars} and \code{names(future_data)}.}
 \code{cast_fit}; automatically taken from \code{object$data} for \code{cast_result}.}
 
 \item{model}{Character. Primary SDM engine to explain (\code{"gam"}, \code{"maxent"},
-\code{"rf"}). Default \code{"gam"}.}
+\code{"rf"}, \code{"glm"}, \code{"gbm"}). Default \code{"gam"}.}
 
 \item{peer_models}{Character vector of peer engines used for cross-engine
-direction consistency. Default \code{c("maxent", "rf")}.}
+direction consistency. Default \code{c("maxent", "rf", "glm", "gbm")}.}
 
 \item{n_boot}{Integer. Number of spatial-block-stratified repeated refits.
 Default \code{20L}.}

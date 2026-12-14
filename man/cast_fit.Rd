@@ -28,7 +28,7 @@ cast_fit(
 \item{screen}{A \code{cast_select} object from \code{\link[=cast_select]{cast_select()}}, or \code{NULL}.}
 
 \item{models}{Character vector. Models to fit: \code{"rf"}, \code{"maxent"},
-\code{"gam"}. Default \code{c("rf", "maxent", "gam")}.}
+\code{"gam"}, \code{"glm"}, \code{"gbm"}. Default \code{c("rf", "maxent", "gam")}.}
 
 \item{response}{Character. Response column name. Default \code{"presence"}.}
 
@@ -84,7 +84,8 @@ entry of the \code{models} list additionally carries a \code{tune} component
 }
 \description{
 Trains one or more SDM algorithms on prepared data. Supported models:
-Random Forest (RF), MaxEnt, and Generalised Additive Models (GAM).
+Random Forest (RF), MaxEnt, Generalised Additive Models (GAM), Generalised
+Linear Models with quadratic terms (GLM), and Boosted Regression Trees (GBM).
 }
 \details{
 Variable selection is driven by the \code{cast_select} object from
@@ -99,6 +100,10 @@ package-level decision (see \code{\link[=cast_predict]{cast_predict()}} and
 \code{\link[=cast_compare]{cast_compare()}}, argument \code{clamp}).
 \item \strong{GAM}: \code{\link[mgcv:bam]{mgcv::bam()}} (default) or \code{\link[mgcv:gam]{mgcv::gam()}} with cubic regression
 splines (\code{bs = "cr"}, automatic thin-plate fallback for tied covariates).
+\item \strong{GLM}: \code{\link[stats:glm]{stats::glm()}} binomial logit model with linear and quadratic terms
+(\code{x + I(x^2)} for continuous predictors).
+\item \strong{GBM}: \code{\link[gbm:gbm]{gbm::gbm()}} Bernoulli boosted regression trees (\code{n.trees = 300},
+\code{interaction.depth = 3}, \code{shrinkage = 0.05}).
 }
 }
 

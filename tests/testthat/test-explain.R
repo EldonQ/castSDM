@@ -131,3 +131,39 @@ test_that("cast_explain_raster streams 5 layers and plots triptych cleanly", {
   p <- plot(rex, type = "triptych", basemap = "none", display_resolution = 1.0)
   expect_s3_class(p, "patchwork")
 })
+
+test_that("glm and gbm engines fit, predict, and support 4-peer consensus", {
+  skip_if_not_installed("mgcv")
+  skip_if_not_installed("maxnet")
+  skip_if_not_installed("ranger")
+  skip_if_not_installed("gbm")
+
+  dat <- make_explain_toy_data()
+  scr <- new_cast_select(
+    selected = c("bio01", "bio12", "elev"),
+    scores = data.frame(variable = c("bio01", "bio12", "elev")),
+    method = "fixed"
+  )
+  fit <- cast_fit(
+    dat, screen = scr,
+    models = c("gam", "maxent", "rf", "glm", "gbm"),
+    gam_backend = "gam", seed = 55L, verbose = FALSE
+  )
+  expect_true(all(c("gam", "maxent", "rf", "glm", "gbm") %in% names(fit$models)))
+
+  nd <- dat[1:25, c("lon", "lat", "bio01", "bio12", "elev")]
+  fut <- nd
+  fut$bio01 <- nd$bio01 + 2.5
+  fut$bio12 <- nd$bio12 + 120
+
+  pr <- cast_predict(fit, nd, extrapolation = FALSE)
+  expect_true(all(c("HSS_glm", "HSS_gbm") %in% names(pr$predictions)))
+
+  ex4 <- cast_explain(
+    fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
+    data = dat, model = "gam",
+    mode = "joint", n_boot = 4L, seed = 55L, verbose = FALSE
+  )
+  expect_equal(sort(ex4$peer_models), sort(c("maxent", "rf", "glm", "gbm")))
+  expect_true(all(round(ex4$sites$engine_consistency * 4) %in% 0:4))
+})

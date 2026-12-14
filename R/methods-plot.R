@@ -337,7 +337,9 @@ plot.cast_cv <- function(x, lon = NULL, lat = NULL,
   counts <- vapply(models, function(m) sum(is.finite(fd[fd$model == m, mcol])), integer(1))
   display_models <- ifelse(models == "rf", "RF",
                     ifelse(models == "maxent", "MaxEnt",
-                    ifelse(models == "gam", "GAM", models)))
+                    ifelse(models == "gam", "GAM",
+                    ifelse(models == "glm", "GLM",
+                    ifelse(models == "gbm", "GBM", models)))))
   model_labels <- stats::setNames(sprintf("%s (%d/%d)", display_models, counts, x$k), models)
   fold_labels <- as.character(seq_len(x$k))
   if (!is.null(x$fold_status)) {

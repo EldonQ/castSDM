@@ -234,10 +234,33 @@ predict_single_model <- function(mdl_info, X_raw, clamp = FALSE,
     .cast_predict_maxent(mdl_info$model, X_raw)
   } else if (nm == "gam") {
     as.numeric(.cast_predict_gam(mdl_info$model, X_raw))
+  } else if (nm == "glm") {
+    .cast_predict_glm(mdl_info$model, X_raw)
+  } else if (nm == "gbm") {
+    .cast_predict_gbm(mdl_info$model, X_raw, n_trees = mdl_info$n_trees %||% 300L)
   } else {
     rep(NA_real_, nrow(X_raw))
   }
   .cast_prediction_output(p, offset, output)
+}
+
+.cast_predict_glm <- function(model, newdata) {
+  p <- tryCatch(
+    suppressWarnings(as.numeric(stats::predict(model, newdata = newdata, type = "response"))),
+    error = function(e) rep(NA_real_, nrow(newdata))
+  )
+  p[!is.finite(p)] <- NA_real_
+  pmin(pmax(p, 0), 1)
+}
+
+.cast_predict_gbm <- function(model, newdata, n_trees = 300L) {
+  nt <- model$n.trees %||% n_trees
+  p <- tryCatch(
+    as.numeric(gbm::predict.gbm(model, newdata = newdata, n.trees = nt, type = "response")),
+    error = function(e) rep(NA_real_, nrow(newdata))
+  )
+  p[!is.finite(p)] <- NA_real_
+  pmin(pmax(p, 0), 1)
 }
 
 .cast_predict_maxent <- function(model, newdata, chunk_size = 200000L) {

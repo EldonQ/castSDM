@@ -13,7 +13,7 @@ cast_explain(
   vars = NULL,
   data = NULL,
   model = "gam",
-  peer_models = c("maxent", "rf"),
+  peer_models = c("maxent", "rf", "glm", "gbm"),
   mode = c("joint", "single", "both"),
   n_boot = 20L,
   folds = NULL,
@@ -43,10 +43,10 @@ variables shared by \code{fit$env_vars} and \code{names(future_data)}.}
 \code{cast_fit}; automatically taken from \code{object$data} for \code{cast_result}.}
 
 \item{model}{Character. Primary SDM engine to explain (\code{"gam"}, \code{"maxent"},
-\code{"rf"}). Default \code{"gam"}.}
+\code{"rf"}, \code{"glm"}, \code{"gbm"}). Default \code{"gam"}.}
 
 \item{peer_models}{Character vector of peer engines used for cross-engine
-direction consistency. Default \code{c("maxent", "rf")}.}
+direction consistency. Default \code{c("maxent", "rf", "glm", "gbm")}.}
 
 \item{mode}{One of \code{"joint"} (intervene on all \code{vars} simultaneously),
 \code{"single"} (each predictor separately), or \code{"both"} (each predictor plus

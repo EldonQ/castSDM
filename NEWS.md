@@ -1,3 +1,12 @@
+# castSDM 0.82.0
+
+- **Five Modeling Engines & 4-Peer Consensus Zoning**: Registered quadratic
+  binomial `glm` and boosted regression trees `gbm` in the learner engine
+  registry (`cast_fit()`, `cast_predict()`, `cast_evaluate()`, `plot()`), and
+  upgraded default cross-engine peer consensus in `cast_explain()` and
+  `cast_explain_raster()` from 2 peers (`maxent`, `rf`) to 4 peers (`maxent`,
+  `rf`, `glm`, `gbm`) for smoother 5-level `{0, 0.25, 0.50, 0.75, 1.00}` voting.
+
 # castSDM 0.81.0
 
 - **Aligned Documentation & Plot Labels**: Streamlined package `DESCRIPTION`,

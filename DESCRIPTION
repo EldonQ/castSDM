@@ -1,7 +1,7 @@
 Package: castSDM
 Type: Package
 Title: Counterfactual Explanation and Spatial Reliability for Species Distribution Models
-Version: 0.81.0
+Version: 0.82.0
 Authors@R: c(
     person(
             "Liqiang", "Q",
@@ -40,6 +40,7 @@ Suggests:
     FNN,
     future,
     future.apply,
+    gbm,
     ggplot2 (>= 3.4.0),
     glmnet,
     iml,

@@ -4,15 +4,15 @@
 #' @section Overview:
 #' \pkg{castSDM} is a general-purpose, taxon- and region-agnostic species
 #' distribution modeling toolkit pairing a leak-free spatial SDM backbone
-#' (`RF`, `MaxEnt`, `GAM`) with **site-level counterfactual climate attribution**
-#' (G-computation) and **training-only model-consensus uncertainty zoning**
-#' via [cast_explain()] and [cast_explain_raster()].
+#' (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level counterfactual climate
+#' attribution** (G-computation) and **training-only model-consensus uncertainty
+#' zoning** via [cast_explain()] and [cast_explain_raster()].
 #'
 #' @section Quick Start:
 #' ```
 #' # Stage 1-2: Leak-free screening, multi-engine fitting & spatial evaluation
 #' sel <- cast_select(train_df, response = "presence", method = "collinear_bic")
-#' fit <- cast_fit(train_df, screen = sel, models = c("gam", "maxent", "rf"))
+#' fit <- cast_fit(train_df, screen = sel, models = c("gam", "maxent", "rf", "glm", "gbm"))
 #' ev  <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
 #'
 #' # Stage 3-4: Site-level climate attribution & consensus reliability maps

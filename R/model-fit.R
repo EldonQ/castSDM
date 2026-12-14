@@ -1,7 +1,8 @@
 #' Fit Species Distribution Models
 #'
 #' Trains one or more SDM algorithms on prepared data. Supported models:
-#' Random Forest (RF), MaxEnt, and Generalised Additive Models (GAM).
+#' Random Forest (RF), MaxEnt, Generalised Additive Models (GAM), Generalised
+#' Linear Models with quadratic terms (GLM), and Boosted Regression Trees (GBM).
 #'
 #' Variable selection is driven by the `cast_select` object from
 #' [cast_select()]. If no screen is provided, all environmental variables
@@ -10,7 +11,7 @@
 #' @param data A `data.frame` with `presence` column and predictor variables.
 #' @param screen A `cast_select` object from [cast_select()], or `NULL`.
 #' @param models Character vector. Models to fit: `"rf"`, `"maxent"`,
-#'   `"gam"`. Default `c("rf", "maxent", "gam")`.
+#'   `"gam"`, `"glm"`, `"gbm"`. Default `c("rf", "maxent", "gam")`.
 #' @param response Character. Response column name. Default `"presence"`.
 #' @param rf_ntree Integer. Number of RF trees. Default `500`.
 #' @param rf_mtry Integer. RF variables considered at each split. Default
@@ -60,6 +61,10 @@
 #'   [cast_compare()], argument `clamp`).
 #' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with cubic regression
 #'   splines (`bs = "cr"`, automatic thin-plate fallback for tied covariates).
+#' - **GLM**: [stats::glm()] binomial logit model with linear and quadratic terms
+#'   (`x + I(x^2)` for continuous predictors).
+#' - **GBM**: [gbm::gbm()] Bernoulli boosted regression trees (`n.trees = 300`,
+#'   `interaction.depth = 3`, `shrinkage = 0.05`).
 #'
 #' ## Hyperparameter grids (`tune = TRUE`)
 #' Small default grids, informed by the reference SDM toolkits (biomod2,
@@ -473,6 +478,51 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
           if (gam_backend == "bam") "discrete fREML" else "REML"),
         backend = gam_backend, fitted_formula = paste(deparse(f), collapse = " "),
         num_threads = if (gam_backend == "bam") as.integer(num_threads) else 1L)
+    },
+    "glm" = {
+      df <- cbind(presence = Y, X)
+      qname <- function(nm) sprintf("`%s`", gsub("`", "", nm))
+      pred_terms <- vapply(seq_len(ncol(X)), function(i) {
+        v <- X[, i]
+        nm <- qname(colnames(X)[i])
+        if (is.numeric(v) && length(unique(v)) >= 5L) {
+          sprintf("%s + I(%s^2)", nm, nm)
+        } else {
+          nm
+        }
+      }, character(1))
+      f <- stats::as.formula(paste("presence ~", paste(pred_terms, collapse = " + ")))
+      glm_args <- list(formula = f, data = df, family = stats::binomial())
+      if (!is.null(case_weights)) glm_args$weights <- case_weights
+      m <- do.call(stats::glm, glm_args)
+      list(
+        type = "traditional", model = m, name = "glm",
+        fitted_formula = paste(deparse(f), collapse = " "),
+        num_threads = 1L
+      )
+    },
+    "gbm" = {
+      check_suggested("gbm", "for Boosted Regression Trees (GBM)")
+      df <- cbind(presence = as.numeric(Y), X)
+      min_node <- min(10L, max(2L, as.integer(floor(nrow(df) * 0.05))))
+      gbm_args <- list(
+        formula = presence ~ .,
+        data = df,
+        distribution = "bernoulli",
+        n.trees = 300L,
+        interaction.depth = 3L,
+        shrinkage = 0.05,
+        n.minobsinnode = min_node,
+        bag.fraction = 0.75,
+        n.cores = 1L,
+        verbose = FALSE
+      )
+      if (!is.null(case_weights)) gbm_args$weights <- case_weights
+      m <- .cast_with_seed(seed %||% 42L, do.call(gbm::gbm, gbm_args))
+      list(
+        type = "traditional", model = m, name = "gbm",
+        n_trees = 300L, num_threads = 1L
+      )
     }
   )
 }
@@ -675,8 +725,8 @@ fit_traditional <- function(name, X, Y, rf_ntree, seed,
       num_threads = info$num_threads %||% NA_integer_,
       n_predictors = length(fit$env_vars),
       n_features = info$n_features %||% NA_integer_,
-      n_coefficients = if (name == "gam") length(stats::coef(info$model)) else NA_integer_,
-      converged = if (name == "gam") isTRUE(info$model$converged) else NA,
+      n_coefficients = if (name %in% c("gam", "glm")) length(stats::coef(info$model)) else NA_integer_,
+      converged = if (name %in% c("gam", "glm")) isTRUE(info$model$converged) else NA,
       n_active_features = info$n_active_features %||% NA_integer_,
       warnings = paste(info$warnings, collapse = "; "), stringsAsFactors = FALSE)
   }))

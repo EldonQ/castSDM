@@ -25,6 +25,17 @@
       as.numeric(stats::predict(mdl_info$model, X_raw, type = "link", clamp = FALSE)) + offset,
       error = function(e) stats::qlogis(pmin(pmax(prob, 1e-12), 1 - 1e-12))
     )
+  } else if (identical(nm, "glm")) {
+    tryCatch(
+      suppressWarnings(as.numeric(stats::predict(mdl_info$model, newdata = X_raw, type = "link"))) + offset,
+      error = function(e) stats::qlogis(pmin(pmax(prob, 1e-12), 1 - 1e-12))
+    )
+  } else if (identical(nm, "gbm")) {
+    nt <- mdl_info$n_trees %||% mdl_info$model$n.trees %||% 300L
+    tryCatch(
+      as.numeric(gbm::predict.gbm(mdl_info$model, newdata = X_raw, n.trees = nt, type = "link")) + offset,
+      error = function(e) stats::qlogis(pmin(pmax(prob, 1e-12), 1 - 1e-12))
+    )
   } else {
     stats::qlogis(pmin(pmax(prob, 1e-12), 1 - 1e-12))
   }
@@ -268,7 +279,7 @@
 .cast_prepare_explain <- function(object,
                                   data = NULL,
                                   model = "gam",
-                                  peer_models = c("maxent", "rf"),
+                                  peer_models = c("maxent", "rf", "glm", "gbm"),
                                   n_boot = 20L,
                                   folds = NULL,
                                   subsample_frac = 0.80,
@@ -446,9 +457,9 @@
 #' @param data Optional training `data.frame`. Required when `object` is a
 #'   `cast_fit`; automatically taken from `object$data` for `cast_result`.
 #' @param model Character. Primary SDM engine to explain (`"gam"`, `"maxent"`,
-#'   `"rf"`). Default `"gam"`.
+#'   `"rf"`, `"glm"`, `"gbm"`). Default `"gam"`.
 #' @param peer_models Character vector of peer engines used for cross-engine
-#'   direction consistency. Default `c("maxent", "rf")`.
+#'   direction consistency. Default `c("maxent", "rf", "glm", "gbm")`.
 #' @param mode One of `"joint"` (intervene on all `vars` simultaneously),
 #'   `"single"` (each predictor separately), or `"both"` (each predictor plus
 #'   joint when `length(vars) > 1`). Default `"joint"`.
@@ -487,7 +498,7 @@ cast_explain <- function(object,
                          vars = NULL,
                          data = NULL,
                          model = "gam",
-                         peer_models = c("maxent", "rf"),
+                         peer_models = c("maxent", "rf", "glm", "gbm"),
                          mode = c("joint", "single", "both"),
                          n_boot = 20L,
                          folds = NULL,
@@ -635,7 +646,7 @@ cast_explain_raster <- function(object,
                                 vars = NULL,
                                 data = NULL,
                                 model = "gam",
-                                peer_models = c("maxent", "rf"),
+                                peer_models = c("maxent", "rf", "glm", "gbm"),
                                 n_boot = 20L,
                                 folds = NULL,
                                 threshold = 0.80,

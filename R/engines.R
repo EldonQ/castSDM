@@ -12,9 +12,9 @@
 #' its fit/predict functions.
 #'
 #' @format A named list; names are the internal engine keys (`"rf"`,
-#'   `"maxent"`, `"gam"`). Each entry carries:
+#'   `"maxent"`, `"gam"`, `"glm"`, `"gbm"`). Each entry carries:
 #'   \describe{
-#'     \item{package}{Backing \pkg{Suggests} package.}
+#'     \item{package}{Backing \pkg{Suggests} or base package.}
 #'     \item{label}{Human-readable name for messages and figures.}
 #'     \item{color}{Hex colour used in plots.}
 #'     \item{tune_args}{Named character vector mapping a field of
@@ -42,6 +42,18 @@ list(
       package = "mgcv",
       label   = "GAM",
       color   = "#00A087",
+      tune_args = c()
+    ),
+    glm = list(
+      package = "stats",
+      label   = "GLM",
+      color   = "#E64B35",
+      tune_args = c()
+    ),
+    gbm = list(
+      package = "gbm",
+      label   = "GBM",
+      color   = "#3C5488",
       tune_args = c()
     )
   )
