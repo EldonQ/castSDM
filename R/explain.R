@@ -87,6 +87,180 @@
   out
 }
 
+#' Resolve a Fitted SDM Engine or Refit It From Training Data
+#'
+#' @keywords internal
+#' @noRd
+.cast_resolve_engine <- function(fit,
+                                 data,
+                                 model_name,
+                                 fixed_screen,
+                                 response,
+                                 seed,
+                                 gam_backend = NULL) {
+  info <- fit$models[[model_name]]
+  if (!is.null(info) && !is.null(info$model)) return(info)
+
+  fit_args <- list(
+    data = data,
+    screen = fixed_screen,
+    models = model_name,
+    response = response,
+    seed = seed,
+    verbose = FALSE
+  )
+  if (!is.null(gam_backend)) fit_args$gam_backend <- gam_backend
+
+  refit <- tryCatch(do.call(cast_fit, fit_args), error = function(e) NULL)
+  if (!is.null(refit)) refit$models[[model_name]] else NULL
+}
+
+#' Fit Spatial-Block-Stratified Repeated Refits for Primary Engine
+#'
+#' @keywords internal
+#' @noRd
+.cast_fit_refits <- function(data,
+                             model,
+                             fixed_screen,
+                             folds,
+                             n_boot,
+                             subsample_frac,
+                             seed,
+                             response,
+                             gam_backend) {
+  if (n_boot <= 0L) return(list())
+  sub_idx <- .cast_spatial_subsamples(
+    data, folds = folds, n_boot = n_boot,
+    subsample_frac = subsample_frac, seed = seed, response = response
+  )
+  boot_list <- list()
+  for (b in seq_along(sub_idx)) {
+    sub_df <- data[sub_idx[[b]], , drop = FALSE]
+    fb <- tryCatch(
+      cast_fit(sub_df, screen = fixed_screen, models = model, response = response,
+               gam_backend = gam_backend, seed = as.integer(seed) + b, verbose = FALSE),
+      error = function(e) NULL
+    )
+    b_info <- if (!is.null(fb)) fb$models[[model]] else NULL
+    if (!is.null(b_info) && !is.null(b_info$model)) {
+      boot_list[[length(boot_list) + 1L]] <- b_info
+    }
+  }
+  boot_list
+}
+
+#' Predict Counterfactual Shifts Once Across an Ensemble of Models and Vote on Sign
+#'
+#' @keywords internal
+#' @noRd
+.cast_vote_ensemble <- function(models,
+                                 base_preds,
+                                 X_cf,
+                                 coords,
+                                 primary_sign,
+                                 compute_means = FALSE) {
+  n_mod <- length(base_preds)
+  n_obs <- nrow(X_cf)
+  if (n_mod == 0L) {
+    return(list(consistency = rep(NA_real_, n_obs), mean_shifts = numeric(0)))
+  }
+
+  sign_mat <- matrix(FALSE, nrow = n_obs, ncol = n_mod)
+  mean_shifts <- if (compute_means) numeric(n_mod) else NULL
+
+  for (i in seq_len(n_mod)) {
+    cf_i <- .cast_predict_link_and_prob(models[[i]], X_cf, coords = coords)
+    sign_mat[, i] <- sign(cf_i$link - base_preds[[i]]$link) == primary_sign
+    if (compute_means) {
+      mean_shifts[i] <- mean(cf_i$prob - base_preds[[i]]$prob, na.rm = TRUE)
+    }
+  }
+
+  list(consistency = rowMeans(sign_mat), mean_shifts = mean_shifts)
+}
+
+#' Classify Sites into Direction-Reliability Tiers
+#'
+#' @keywords internal
+#' @noRd
+.cast_classify_reliability <- function(unified_cons, delta_link, threshold) {
+  is_rel <- is.finite(unified_cons) & unified_cons >= threshold
+  code <- ifelse(
+    is_rel & delta_link > 0, 1,
+    ifelse(is_rel & delta_link < 0, -1, 0)
+  )
+  label <- ifelse(
+    code > 0, "reliable_increase",
+    ifelse(code < 0, "reliable_decrease", "uncertain")
+  )
+  list(label = label, code = code)
+}
+
+#' Shared Colorblind-Safe Palette for Direction-Reliability Maps and Plots
+#'
+#' @keywords internal
+#' @noRd
+.cast_explain_palette <- function(uncertain_col = "#D1D5DB") {
+  list(
+    colors = c(
+      reliable_increase = "#1B7837",
+      uncertain = uncertain_col,
+      reliable_decrease = "#762A83"
+    ),
+    labels = c(
+      reliable_increase = "Reliable increase",
+      uncertain = "Uncertain",
+      reliable_decrease = "Reliable decrease"
+    )
+  )
+}
+
+#' Validate and Align Raster Inputs for Counterfactual Mapping
+#'
+#' @keywords internal
+#' @noRd
+.cast_validate_explain_rasters <- function(current_raster,
+                                           future_raster,
+                                           env_vars,
+                                           vars,
+                                           env_change_var,
+                                           mask) {
+  if (is.character(current_raster)) current_raster <- terra::rast(current_raster)
+  if (is.character(future_raster)) future_raster <- terra::rast(future_raster)
+  if (!inherits(current_raster, "SpatRaster") || !inherits(future_raster, "SpatRaster")) {
+    cli::cli_abort("{.arg current_raster} and {.arg future_raster} must be SpatRaster objects.")
+  }
+
+  miss_c <- setdiff(env_vars, names(current_raster))
+  if (length(miss_c)) cli::cli_abort("{.arg current_raster} is missing fitted predictors: {.val {miss_c}}.")
+
+  vars <- if (is.null(vars)) intersect(env_vars, names(future_raster)) else as.character(vars)
+  if (!length(vars) || any(!vars %in% env_vars)) {
+    cli::cli_abort("{.arg vars} must be non-empty and contained in fitted predictors.")
+  }
+  miss_f <- setdiff(vars, names(future_raster))
+  if (length(miss_f)) cli::cli_abort("{.arg future_raster} is missing: {.val {miss_f}}.")
+
+  env_change_var <- env_change_var %||% vars[1L]
+  if (!env_change_var %in% vars) {
+    cli::cli_abort("{.arg env_change_var} ({.val {env_change_var}}) must be in {.arg vars}.")
+  }
+
+  r_c <- current_raster[[env_vars]]
+  r_f <- future_raster[[vars]]
+  if (!isTRUE(terra::compareGeom(r_c[[1L]], r_f[[1L]], stopOnError = FALSE))) {
+    cli::cli_abort("{.arg future_raster} geometry does not match {.arg current_raster}.")
+  }
+  if (!is.null(mask)) {
+    if (is.character(mask)) mask <- terra::rast(mask)
+    if (!isTRUE(terra::compareGeom(r_c[[1L]], mask[[1L]], stopOnError = FALSE))) {
+      cli::cli_abort("{.arg mask} geometry does not match {.arg current_raster}.")
+    }
+  }
+
+  list(r_c = r_c, r_f = r_f, vars = vars, env_change_var = env_change_var, mask = mask)
+}
+
 #' Resolve Object, Training Data, Folds, Models, and Bootstrapped Refits
 #'
 #' @keywords internal
@@ -134,62 +308,32 @@
     method = "fixed"
   )
 
-  # Primary model: reuse from fit if already present, else fit on data
-  primary_info <- fit$models[[model]]
-  if (is.null(primary_info) || is.null(primary_info$model)) {
-    gam_bk <- fit$models$gam$backend %||% "bam"
-    f_prim <- tryCatch(
-      cast_fit(data, screen = fixed_screen, models = model, response = response,
-               gam_backend = gam_bk, seed = seed, verbose = FALSE),
-      error = function(e) NULL
-    )
-    primary_info <- if (!is.null(f_prim)) f_prim$models[[model]] else NULL
-  }
+  gam_bk <- fit$models$gam$backend %||% "bam"
+  primary_info <- .cast_resolve_engine(
+    fit, data, model, fixed_screen, response, seed,
+    gam_backend = if (identical(model, "gam")) gam_bk else NULL
+  )
   if (is.null(primary_info) || is.null(primary_info$model)) {
     cli::cli_abort("Primary model {.val {model}} could not be resolved or fitted.")
   }
 
-  # Peer models: reuse existing or fit missing installed peers
   peer_list <- list()
   for (pm in peer_models) {
     pkg <- .cast_engine_package(pm)
     if (!is.null(pkg) && !requireNamespace(pkg, quietly = TRUE)) next
-    p_info <- fit$models[[pm]]
-    if (is.null(p_info) || is.null(p_info$model)) {
-      p_fit <- tryCatch(
-        cast_fit(data, screen = fixed_screen, models = pm, response = response,
-                 seed = seed, verbose = FALSE),
-        error = function(e) NULL
-      )
-      p_info <- if (!is.null(p_fit)) p_fit$models[[pm]] else NULL
-    }
+    p_info <- .cast_resolve_engine(fit, data, pm, fixed_screen, response, seed)
     if (!is.null(p_info) && !is.null(p_info$model)) {
       peer_list[[pm]] <- p_info
     }
   }
 
-  # Spatial-block-stratified repeated refits for primary model
-  boot_list <- list()
   n_boot <- as.integer(n_boot)
-  if (n_boot > 0L) {
-    gam_bk <- primary_info$backend %||% "bam"
-    sub_idx <- .cast_spatial_subsamples(
-      data, folds = folds, n_boot = n_boot,
-      subsample_frac = subsample_frac, seed = seed, response = response
-    )
-    for (b in seq_along(sub_idx)) {
-      sub_df <- data[sub_idx[[b]], , drop = FALSE]
-      fb <- tryCatch(
-        cast_fit(sub_df, screen = fixed_screen, models = model, response = response,
-                 gam_backend = gam_bk, seed = as.integer(seed) + b, verbose = FALSE),
-        error = function(e) NULL
-      )
-      b_info <- if (!is.null(fb)) fb$models[[model]] else NULL
-      if (!is.null(b_info) && !is.null(b_info$model)) {
-        boot_list[[length(boot_list) + 1L]] <- b_info
-      }
-    }
-  }
+  boot_list <- .cast_fit_refits(
+    data = data, model = model, fixed_screen = fixed_screen,
+    folds = folds, n_boot = n_boot, subsample_frac = subsample_frac,
+    seed = seed, response = response,
+    gam_backend = primary_info$backend %||% "bam"
+  )
 
   if (isTRUE(verbose)) {
     peer_txt <- if (length(peer_list)) paste(names(peer_list), collapse = ", ") else "none"
@@ -247,35 +391,16 @@
   delta_link <- c_prim$link - b_prim$link
   s_prim <- sign(delta_link)
 
-  # Repeated-refit direction consistency
-  if (length(b_boot) > 0L) {
-    boot_signs <- vapply(seq_along(b_boot), function(i) {
-      c_i <- .cast_predict_link_and_prob(ens$boot_list[[i]], X_cf, coords = coords)
-      sign(c_i$link - b_boot[[i]]$link) == s_prim
-    }, logical(nrow(X_base)))
-    if (is.null(dim(boot_signs))) boot_signs <- matrix(boot_signs, ncol = 1L)
-    resample_cons <- rowMeans(boot_signs)
-    boot_means <- vapply(seq_along(b_boot), function(i) {
-      c_i <- .cast_predict_link_and_prob(ens$boot_list[[i]], X_cf, coords = coords)
-      mean(c_i$prob - b_boot[[i]]$prob, na.rm = TRUE)
-    }, numeric(1L))
-    scen_mean_cons <- mean(sign(boot_means) == sign(mean(delta_p, na.rm = TRUE)), na.rm = TRUE)
+  boot_vote <- .cast_vote_ensemble(ens$boot_list, b_boot, X_cf, coords, s_prim, compute_means = TRUE)
+  resample_cons <- boot_vote$consistency
+  scen_mean_cons <- if (length(boot_vote$mean_shifts)) {
+    mean(sign(boot_vote$mean_shifts) == sign(mean(delta_p, na.rm = TRUE)), na.rm = TRUE)
   } else {
-    resample_cons <- rep(NA_real_, nrow(X_base))
-    scen_mean_cons <- NA_real_
+    NA_real_
   }
 
-  # Cross-engine direction consistency
-  if (length(b_peer) > 0L) {
-    peer_signs <- vapply(seq_along(b_peer), function(i) {
-      c_i <- .cast_predict_link_and_prob(ens$peer_list[[i]], X_cf, coords = coords)
-      sign(c_i$link - b_peer[[i]]$link) == s_prim
-    }, logical(nrow(X_base)))
-    if (is.null(dim(peer_signs))) peer_signs <- matrix(peer_signs, ncol = 1L)
-    engine_cons <- rowMeans(peer_signs)
-  } else {
-    engine_cons <- rep(NA_real_, nrow(X_base))
-  }
+  peer_vote <- .cast_vote_ensemble(ens$peer_list, b_peer, X_cf, coords, s_prim, compute_means = FALSE)
+  engine_cons <- peer_vote$consistency
 
   unified_cons <- if (length(b_boot) > 0L && length(b_peer) > 0L) {
     0.5 * resample_cons + 0.5 * engine_cons
@@ -285,10 +410,7 @@
     engine_cons
   }
 
-  rel_class <- ifelse(
-    is.finite(unified_cons) & unified_cons >= threshold & delta_link > 0, "reliable_increase",
-    ifelse(is.finite(unified_cons) & unified_cons >= threshold & delta_link < 0, "reliable_decrease", "uncertain")
-  )
+  rel <- .cast_classify_reliability(unified_cons, delta_link, threshold)
 
   list(
     delta_p = delta_p,
@@ -298,7 +420,8 @@
     resample_consistency = resample_cons,
     engine_consistency = engine_cons,
     unified_consistency = unified_cons,
-    reliability_class = rel_class,
+    reliability_class = rel$label,
+    reliability_code = rel$code,
     scenario_mean_consistency = scen_mean_cons,
     base_cache = list(prim = b_prim, boot = b_boot, peer = b_peer)
   )
@@ -524,45 +647,21 @@ cast_explain_raster <- function(object,
                                 seed = 42L,
                                 verbose = TRUE) {
   check_suggested("terra", "for raster counterfactual mapping in cast_explain_raster()")
-  if (is.character(current_raster)) current_raster <- terra::rast(current_raster)
-  if (is.character(future_raster)) future_raster <- terra::rast(future_raster)
-  if (!inherits(current_raster, "SpatRaster") || !inherits(future_raster, "SpatRaster")) {
-    cli::cli_abort("{.arg current_raster} and {.arg future_raster} must be SpatRaster objects.")
-  }
-
   ens <- .cast_prepare_explain(
     object = object, data = data, model = model, peer_models = peer_models,
     n_boot = n_boot, folds = folds, subsample_frac = subsample_frac,
     seed = seed, verbose = verbose
   )
-
-  env_vars <- ens$env_vars
-  miss_c <- setdiff(env_vars, names(current_raster))
-  if (length(miss_c)) cli::cli_abort("{.arg current_raster} is missing fitted predictors: {.val {miss_c}}.")
-
-  vars <- if (is.null(vars)) intersect(env_vars, names(future_raster)) else as.character(vars)
-  if (!length(vars) || any(!vars %in% env_vars)) {
-    cli::cli_abort("{.arg vars} must be non-empty and contained in fitted predictors.")
-  }
-  miss_f <- setdiff(vars, names(future_raster))
-  if (length(miss_f)) cli::cli_abort("{.arg future_raster} is missing: {.val {miss_f}}.")
-
-  env_change_var <- env_change_var %||% vars[1L]
-  if (!env_change_var %in% vars) {
-    cli::cli_abort("{.arg env_change_var} ({.val {env_change_var}}) must be in {.arg vars}.")
-  }
-
-  r_c <- current_raster[[env_vars]]
-  r_f <- future_raster[[vars]]
-  if (!isTRUE(terra::compareGeom(r_c[[1L]], r_f[[1L]], stopOnError = FALSE))) {
-    cli::cli_abort("{.arg future_raster} geometry does not match {.arg current_raster}.")
-  }
-  if (!is.null(mask)) {
-    if (is.character(mask)) mask <- terra::rast(mask)
-    if (!isTRUE(terra::compareGeom(r_c[[1L]], mask[[1L]], stopOnError = FALSE))) {
-      cli::cli_abort("{.arg mask} geometry does not match {.arg current_raster}.")
-    }
-  }
+  rv <- .cast_validate_explain_rasters(
+    current_raster = current_raster, future_raster = future_raster,
+    env_vars = ens$env_vars, vars = vars, env_change_var = env_change_var,
+    mask = mask
+  )
+  r_c <- rv$r_c
+  r_f <- rv$r_f
+  vars <- rv$vars
+  env_change_var <- rv$env_change_var
+  mask <- rv$mask
 
   layers <- c("env_change", "suitability_change", "resample_consistency",
               "unified_consistency", "reliability_class")
@@ -606,10 +705,7 @@ cast_explain_raster <- function(object,
           q_vars = vars, threshold = threshold
         )
         d_env <- as.numeric(sub_f[[env_change_var]]) - as.numeric(sub_c[[env_change_var]])
-        cls_num <- ifelse(
-          sc$reliability_class == "reliable_increase", 1,
-          ifelse(sc$reliability_class == "reliable_decrease", -1, 0)
-        )
+        cls_num <- sc$reliability_code
 
         out_mat[ok, 1L] <- d_env
         out_mat[ok, 2L] <- sc$delta_p
@@ -617,8 +713,7 @@ cast_explain_raster <- function(object,
         out_mat[ok, 4L] <- sc$unified_consistency
         out_mat[ok, 5L] <- cls_num
 
-        k_ok <- sum(ok)
-        n_valid <- n_valid + k_ok
+        n_valid <- n_valid + sum(ok)
         sum_env <- sum_env + sum(d_env)
         sum_suit <- sum_suit + sum(sc$delta_p)
         sum_res_cons <- sum_res_cons + sum(sc$resample_consistency, na.rm = TRUE)
@@ -717,19 +812,10 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
   check_suggested("ggplot2", "for plotting cast_explanation objects")
   type <- match.arg(type)
   df <- x$sites
-  cls_cols <- c(
-    reliable_increase = "#1B7837",
-    uncertain = "#D1D5DB",
-    reliable_decrease = "#762A83"
-  )
-  cls_labs <- c(
-    reliable_increase = "Reliable increase",
-    uncertain = "Uncertain",
-    reliable_decrease = "Reliable decrease"
-  )
+  pal <- .cast_explain_palette("#D1D5DB")
 
   if (type == "distribution") {
-    df$cls <- factor(df$reliability_class, levels = names(cls_cols))
+    df$cls <- factor(df$reliability_class, levels = names(pal$colors))
     p <- ggplot2::ggplot(df, ggplot2::aes(
       x = .data$delta_p, y = .data$unified_consistency, color = .data$cls
     )) +
@@ -737,7 +823,7 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
       ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#4B5563") +
       ggplot2::geom_point(alpha = 0.65, size = 1.6) +
       ggplot2::facet_wrap(~term, scales = "free_x") +
-      ggplot2::scale_color_manual(values = cls_cols, labels = cls_labs, name = "Reliability", drop = FALSE) +
+      ggplot2::scale_color_manual(values = pal$colors, labels = pal$labels, name = "Reliability", drop = FALSE) +
       ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
       ggplot2::labs(
         title = "Counterfactual suitability response vs. direction consistency",
@@ -755,10 +841,10 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
     data.frame(term = sm$term, tier = "uncertain", share = sm$uncertain_share),
     data.frame(term = sm$term, tier = "reliable_decrease", share = sm$reliable_decrease_share)
   )
-  long$tier <- factor(long$tier, levels = names(cls_cols))
+  long$tier <- factor(long$tier, levels = names(pal$colors))
   ggplot2::ggplot(long, ggplot2::aes(x = .data$term, y = .data$share, fill = .data$tier)) +
     ggplot2::geom_col(width = 0.62, color = "#222222", linewidth = 0.3) +
-    ggplot2::scale_fill_manual(values = cls_cols, labels = cls_labs, name = "Direction tier", drop = FALSE) +
+    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Direction tier", drop = FALSE) +
     ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
     ggplot2::labs(
       title = "Spatial explanation reliability breakdown",
@@ -800,8 +886,8 @@ plot.cast_explanation_raster <- function(x,
 
   r <- x$raster
   if (isTRUE(terra::is.lonlat(r))) {
-    r_base <- terra::aggregate(r[[1L]], fact = max(1L, as.integer(round(display_resolution / terra::res(r)[1L]))),
-                               fun = "mean", na.rm = TRUE)
+    agg_fact <- max(1L, as.integer(round(display_resolution / terra::res(r)[1L])))
+    r_base <- if (agg_fact > 1L) terra::aggregate(r[[1L]], fact = agg_fact, fun = "mean", na.rm = TRUE) else r[[1L]]
   } else {
     r_base <- terra::project(r[[1L]], "EPSG:4326", res = display_resolution, method = "average")
   }
@@ -856,14 +942,15 @@ plot.cast_explanation_raster <- function(x,
 
   build_rel <- function() {
     df <- to_df("reliability_class", "near")
+    pal <- .cast_explain_palette("#E5E7EB")
     df$val_chr <- factor(
-      ifelse(df$val > 0.5, "Reliable increase",
-             ifelse(df$val < -0.5, "Reliable decrease", "Uncertain")),
-      levels = c("Reliable increase", "Uncertain", "Reliable decrease")
+      ifelse(df$val > 0.5, "reliable_increase",
+             ifelse(df$val < -0.5, "reliable_decrease", "uncertain")),
+      levels = names(pal$colors)
     )
     sc_fn <- function(guide) {
       ggplot2::scale_fill_manual(
-        values = c("Reliable increase" = "#1B7837", "Uncertain" = "#E5E7EB", "Reliable decrease" = "#762A83"),
+        values = pal$colors, labels = pal$labels,
         name = NULL, drop = FALSE,
         guide = if (identical(guide, "none")) "none" else "legend"
       )
