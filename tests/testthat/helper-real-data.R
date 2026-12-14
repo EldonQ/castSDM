@@ -1,7 +1,7 @@
 real_case <- local({
   fixture <- NULL
   function() {
-    if (is.null(fixture)) fixture <<- readRDS(system.file("extdata", "schizothoracinae",
+    if (is.null(fixture)) fixture <<- readRDS(system.file("extdata", "schizopygopsis_pylzovi",
       "records.rds", package = "castSDM", mustWork = TRUE))
     fixture
   }
@@ -25,7 +25,7 @@ real_fit <- local({
 
 real_grids <- function() {
   skip_if_not_installed("terra")
-  path <- system.file("extdata", "schizothoracinae", package = "castSDM", mustWork = TRUE)
+  path <- system.file("extdata", "schizopygopsis_pylzovi", package = "castSDM", mustWork = TRUE)
   list(current = terra::rast(file.path(path, "current.tif")),
     future = terra::rast(file.path(path, "future.tif")))
 }

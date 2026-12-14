@@ -4,12 +4,12 @@ test_that("shift interfaces require explicit changes and align with causal shift
   future <- x$future[x$partition == "holdout", ]
   bounds <- castSDM:::.cast_support_bounds(fit$scaling$reference, c(.01, .99))
   supported <- castSDM:::.cast_attribution_inside(current, bounds) &
-    castSDM:::.cast_attribution_inside(future, bounds) & current$bio08 != future$bio08
+    castSDM:::.cast_attribution_inside(future, bounds) & current$bio04 != future$bio04
   i <- which(supported)[1L]
   expect_true(is.finite(i))
-  a <- current[i, , drop = FALSE]; b <- a; b$bio08 <- future$bio08[i]
+  a <- current[i, , drop = FALSE]; b <- a; b$bio04 <- future$bio04[i]
   for (clamp in c(FALSE, TRUE)) {
-    paired <- cast_attribution(fit, a, b, drivers = "bio08", clamp = clamp, verbose = FALSE)
+    paired <- cast_attribution(fit, a, b, drivers = "bio04", clamp = clamp, verbose = FALSE)
     expect_equal(paired$data$total_change, paired$data$future - paired$data$current, tolerance = 1e-12)
     expect_equal(paired$data$support_total, 1)
   }

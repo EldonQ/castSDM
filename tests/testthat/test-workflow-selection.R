@@ -25,7 +25,7 @@ test_that("saved species selection survives fresh sessions and rejects conflicti
   selection <- castSDM:::.cast_workflow_selection(root)
   expect_identical(selection$species,"Callosciurus_erythraeus")
   expect_identical(selection$source,"saved project settings")
-  Sys.setenv(CAST_SPECIES="Schizothoracinae")
+  Sys.setenv(CAST_SPECIES="Schizopygopsis_pylzovi")
   expect_error(castSDM:::.cast_workflow_selection(root),"conflicts with the saved species")
   Sys.setenv(CAST_SPECIES="Callosciurus_erythraeus")
   expect_identical(castSDM:::.cast_workflow_selection(root)$species,"Callosciurus_erythraeus")
@@ -40,7 +40,7 @@ test_that("fresh no-code setup has no fish-specific target or domain", {
   defaults <- castSDM:::.cast_app_setup_defaults(NULL,NULL)
   expect_identical(defaults$species,"")
   expect_identical(defaults$domain,"custom_mask")
-  expect_false(grepl("Schizothoracinae",defaults$path,fixed=TRUE))
+  expect_false(grepl("Schizopygopsis",defaults$path,fixed=TRUE))
 })
 
 test_that("real training-cache identity depends on values and spatial row order", {

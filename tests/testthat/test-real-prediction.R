@@ -1,15 +1,16 @@
 test_that("the fixture retains real sample design and native grids", {
   x <- real_case(); grids <- real_grids()
-  expect_equal(nrow(x$data), 11817L)
-  expect_equal(sum(x$data$presence), 1817)
-  expect_equal(sum(x$data$presence == 0), 10000)
+  expect_identical(x$species, "Schizopygopsis pylzovi")
+  expect_equal(nrow(x$data), 594L)
+  expect_equal(sum(x$data$presence), 119L)
+  expect_equal(sum(x$data$presence == 0), 475L)
   expect_identical(sort(x$source_row), seq_len(nrow(x$data)))
-  expect_equal(sum(x$partition == "holdout"), 3542L)
+  expect_equal(sum(x$partition == "holdout"), 200L)
   expect_true(all(is.na(x$fold[x$partition == "holdout"])))
   expect_setequal(unique(x$fold[x$partition == "train"]), 1:5)
   expect_identical(names(grids$current), x$variables)
   expect_true(terra::compareGeom(grids$current, grids$future))
-  expect_equal(terra::ncell(grids$current), 25L)
+  expect_equal(terra::ncell(grids$current), 500L)
 })
 
 test_that("ordinary, accelerated, tabular and scenario predictions share one clamp", {
@@ -50,13 +51,13 @@ test_that("ordinary, accelerated, tabular and scenario predictions share one cla
 
 test_that("fixed profiles clamp against the full fit rather than profile medians", {
   x <- real_case(); fit <- real_fit()
-  profile <- cast_response_curves(fit, variables = "bio08", type = "fixed")
+  profile <- cast_response_curves(fit, variables = "bio04", type = "fixed")
   reference <- fit$scaling$reference
   for (model in names(fit$models)) {
     curve <- profile[profile$model == model, ]
     data <- reference[rep(1L, nrow(curve)), , drop = FALSE]
     for (v in names(data)) data[[v]] <- median(reference[[v]])
-    data$bio08 <- curve$value
+    data$bio04 <- curve$value
     expected <- castSDM:::predict_single_model(fit$models[[model]], data,
       clamp = TRUE, reference = reference)
     expect_equal(curve$prediction, expected, tolerance = 1e-12)
