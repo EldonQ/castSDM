@@ -2,15 +2,15 @@
 % Please edit documentation in R/explain.R
 \name{plot.cast_explanation}
 \alias{plot.cast_explanation}
-\title{Plot Counterfactual Explanation Summary and Site Reliability}
+\title{Plot Counterfactual Explanation Summary and Uncertainty Breakdown}
 \usage{
 \method{plot}{cast_explanation}(x, type = c("distribution", "summary"), ...)
 }
 \arguments{
 \item{x}{A \code{cast_explanation} object from \code{\link[=cast_explain]{cast_explain()}}.}
 
-\item{type}{One of \code{"distribution"} (suitability shift vs consistency) or
-\code{"summary"} (per-term reliable vs uncertain breakdown).}
+\item{type}{One of \code{"distribution"} (suitability shift vs bootstrap SE) or
+\code{"summary"} (per-term bootstrap CI direction breakdown).}
 
 \item{...}{Unused additional arguments.}
 }
@@ -18,5 +18,5 @@
 A \code{ggplot2} object.
 }
 \description{
-Plot Counterfactual Explanation Summary and Site Reliability
+Plot Counterfactual Explanation Summary and Uncertainty Breakdown
 }

@@ -14,9 +14,10 @@
 #' @param raster_stack A `terra::SpatRaster` of environmental variables.
 #'   Used both for extracting values at occurrence and background points
 #'   and for defining valid (non-NA) sampling cells.
-#' @param n_bg Integer or `NULL`. Number of background points. If `NULL`
-#'   (default), adaptively determined as `clamp(ratio * n_presence,
-#'   min_bg, max_bg)`.
+#' @param n_bg Integer or `NULL`. Number of background points. Default
+#'   `10000L` (automatically capped at available non-presence cells inside the
+#'   study area). Pass `NULL` for presence-adaptive sizing
+#'   (`clamp(ratio * n_presence, min_bg, max_bg)`).
 #' @param ratio Numeric. Multiplier for adaptive background count.
 #'   `n_bg = ratio * n_presence`. Default `2`.
 #' @param min_bg Integer. Minimum background points. Default `500L`.
@@ -122,7 +123,7 @@
 cast_background <- function(occurrences,
                             study_area = NULL,
                             raster_stack,
-                            n_bg = NULL,
+                            n_bg = 10000L,
                             ratio = 2,
                             min_bg = 500L,
                             max_bg = 20000L,
@@ -151,6 +152,8 @@ cast_background <- function(occurrences,
     cli::cli_abort("{.arg bin_k} must be a single number >= 2.")
   }
   bin_k <- as.integer(bin_k)
+
+  n_bg_missing <- missing(n_bg)
 
   use_user <- !is.null(user_table)
   use_bias <- !is.null(bias_raster)
@@ -319,7 +322,7 @@ cast_background <- function(occurrences,
     if (!length(u_cells)) {
       cli::cli_abort("No usable points in {.arg user_table} after filtering.")
     }
-    if (is.null(n_bg)) {
+    if (is.null(n_bg) || (use_user && n_bg_missing)) {
       n_bg <- length(u_cells)
     } else {
       n_bg <- as.integer(n_bg)

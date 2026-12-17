@@ -8,7 +8,7 @@ cast_background(
   occurrences,
   study_area = NULL,
   raster_stack,
-  n_bg = NULL,
+  n_bg = 10000L,
   ratio = 2,
   min_bg = 500L,
   max_bg = 20000L,
@@ -41,8 +41,10 @@ non-NA cells of \code{raster_stack}.}
 Used both for extracting values at occurrence and background points
 and for defining valid (non-NA) sampling cells.}
 
-\item{n_bg}{Integer or \code{NULL}. Number of background points. If \code{NULL}
-(default), adaptively determined as \code{clamp(ratio * n_presence, min_bg, max_bg)}.}
+\item{n_bg}{Integer or \code{NULL}. Number of background points. Default
+\code{10000L} (automatically capped at available non-presence cells inside the
+study area). Pass \code{NULL} for presence-adaptive sizing
+(\code{clamp(ratio * n_presence, min_bg, max_bg)}).}
 
 \item{ratio}{Numeric. Multiplier for adaptive background count.
 \code{n_bg = ratio * n_presence}. Default \code{2}.}

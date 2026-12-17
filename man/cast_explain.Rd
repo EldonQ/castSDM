@@ -4,7 +4,7 @@
 \alias{cast_explain}
 \alias{print.cast_explanation}
 \alias{summary.cast_explanation}
-\title{Site-Level Counterfactual Climate Attribution and Model-Consensus Reliability}
+\title{Site-Level Counterfactual Climate Attribution and Statistical Uncertainty}
 \usage{
 cast_explain(
   object,
@@ -13,13 +13,12 @@ cast_explain(
   vars = NULL,
   data = NULL,
   model = "smooth",
-  peer_models = c("maxent", "glm"),
-  peer_weight = 0.3,
+  peer_models = NULL,
   mode = c("joint", "single", "both"),
-  n_boot = 20L,
+  n_boot = 50L,
   folds = NULL,
-  threshold = 0.8,
-  min_change = 0.01,
+  conf_level = 0.95,
+  ci_method = c("quantile", "normal"),
   subsample_frac = 0.8,
   seed = 42L,
   verbose = TRUE
@@ -49,34 +48,28 @@ variables shared by \code{fit$env_vars} and \code{names(future_data)}.}
 \code{"maxent"}, and \code{"glm"}), or a single fitted engine (\code{"gam"}, \code{"maxent"},
 \code{"rf"}, \code{"glm"}, \code{"gbm"}).}
 
-\item{peer_models}{Character vector of continuous peer engines used for
-cross-engine direction consistency. Default \code{c("maxent", "glm")}. When
-\code{model = "smooth"}, constituent smooth engines (\code{"gam"}, \code{"maxent"},
-\code{"glm"}) vote together against the ensemble shift.}
-
-\item{peer_weight}{Numeric in \verb{[0, 1]}. Weight assigned to cross-engine peer
-agreement relative to spatial-block resampling agreement (\code{1 - peer_weight}).
-Default \code{0.30}.}
+\item{peer_models}{Character vector of comparison SDM engines used to quantify
+cross-algorithm structural uncertainty (\code{model_sd} and
+\code{model_sign_agreement}). Default \code{NULL} automatically uses all fitted
+models present in \code{object} (pass \code{character()} to skip peer models).}
 
 \item{mode}{One of \code{"joint"} (intervene on all \code{vars} simultaneously),
 \code{"single"} (each predictor separately), or \code{"both"} (each predictor plus
 joint when \code{length(vars) > 1}). Default \code{"joint"}.}
 
-\item{n_boot}{Integer. Number of spatial-block-stratified repeated refits.
-Default \code{20L}.}
+\item{n_boot}{Integer. Number of spatial-block-stratified bootstrap refits.
+Default \code{50L}.}
 
 \item{folds}{Optional integer vector of spatial block labels for \code{data}.
 Automatically reused from \code{object$cv$folds} when available.}
 
-\item{threshold}{Numeric in \verb{(0, 1]}. Direction-consistency threshold used to
-classify substantive shifts as \code{"reliable_increase"} or \code{"reliable_decrease"}
-versus \code{"uncertain"}. Default \code{0.80}.}
+\item{conf_level}{Numeric in \verb{(0, 1)}. Confidence level for spatial-block
+bootstrap intervals (\code{ci_lower}, \code{ci_upper}) and directional inference
+(\code{boot_direction}). Default \code{0.95}.}
 
-\item{min_change}{Numeric >= 0. Minimum absolute probability change
-\verb{|delta_p|} required to assign a directional confidence class; smaller
-shifts are labelled \code{"negligible_change"} (\code{code = 2}, displayed as
-\code{"No major change"}) to avoid highlighting trivial background noise. Set to
-\code{0} to classify all cells regardless of shift magnitude. Default \code{0.01}.}
+\item{ci_method}{Character. Confidence interval method: \code{"quantile"}
+(default empirical bootstrap percentiles) or \code{"normal"} (normal
+approximation using bootstrap mean and SE).}
 
 \item{subsample_frac}{Numeric fraction drawn per spatial-block-stratified
 refit. Default \code{0.80}.}
@@ -92,21 +85,23 @@ refit. Default \code{0.80}.}
 \value{
 A \code{cast_explanation} object containing:
 \itemize{
-\item \code{sites}: data.frame of site-level counterfactual shifts (\code{delta_p},
-\code{delta_link}), \code{resample_consistency}, \code{engine_consistency},
-\code{unified_consistency}, and \code{reliability_class}.
-\item \code{summary}: data.frame summarizing mean response, directional confidence
-shares (\code{reliable_increase_share}, \code{reliable_decrease_share},
-\code{uncertain_share}, \code{negligible_share}), and overall grade per term.
+\item \code{sites}: data.frame of site-level baseline/future suitability
+(\code{p_current}, \code{p_future}), counterfactual shifts (\code{delta_p}, \code{delta_link}),
+bootstrap confidence intervals (\code{ci_lower}, \code{ci_upper}, \code{boot_se},
+\code{boot_sign_agreement}, \code{boot_direction}), and cross-algorithm structural
+uncertainty (\code{model_sd}, \code{model_sign_agreement}).
+\item \code{summary}: data.frame summarizing mean shifts, bootstrap CI direction
+shares (\code{sig_increase_share}, \code{sig_decrease_share}, \code{uncertain_share}),
+and mean cross-algorithm uncertainty per term.
 }
 }
 \description{
 Quantifies site-specific suitability responses to counterfactual
 environmental changes using G-computation (replacing only the target
 predictor(s) at each site while holding remaining site conditions fixed),
-and scores spatial prediction reliability via model-consensus direction
-agreement across spatial-block-stratified repeated refits and peer SDM
-engines.
+paired with spatial-block bootstrap confidence intervals (\code{ci_lower},
+\code{ci_upper}, \code{boot_se}, \code{boot_direction}) and separate cross-algorithm
+structural uncertainty (\code{model_sd}, \code{model_sign_agreement}).
 }
 \references{
 Arel-Bundock, V., Greifer, N., & Heiss, A. (2024). How to interpret

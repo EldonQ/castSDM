@@ -838,3 +838,213 @@ cast_safe_ggsave <- function(filename, plot = ggplot2::last_plot(), ...) {
   a <- pmax(0, pmin(1, a))
   R * 2 * atan2(sqrt(a), sqrt(1 - a))
 }
+
+.cast_worker_env <- new.env(parent = emptyenv())
+
+.cast_worker_identity <- function() {
+  ns <- asNamespace("castSDM")
+  list(
+    version = as.character(getNamespaceVersion(ns)),
+    path = normalizePath(getNamespaceInfo(ns, "path"), winslash = "/", mustWork = TRUE),
+    R = as.character(getRversion()),
+    code = .cast_code_dependencies(c(".cast_cv_worker_fold"))
+  )
+}
+
+.cast_check_worker <- function(expected, actual, worker) {
+  fields <- c("version", "path", "R", "code")
+  changed <- fields[!vapply(fields, function(field)
+    identical(expected[[field]], actual[[field]]), logical(1))]
+  if (!length(changed)) return(invisible(TRUE))
+  labels <- c(version = "package version", path = "package path", R = "R version", code = "worker code")
+  label <- paste(unname(labels[changed]), collapse = ", ")
+  cli::cli_abort(c(
+    "Worker {worker} differs in {label}.",
+    i = "Caller: castSDM {expected$version}, R {expected$R}, {.path {expected$path}}.",
+    i = "Worker: castSDM {actual$version}, R {actual$R}, {.path {actual$path}}.",
+    i = "Reload the calling session from the intended installed package."
+  ))
+}
+
+.cast_start_worker_cluster <- function(workers) {
+  expected <- .cast_worker_identity()
+  libraries <- .libPaths()
+  cl <- parallel::makePSOCKcluster(workers, rscript_args = "--vanilla")
+  ready <- FALSE
+  on.exit(if (!ready) parallel::stopCluster(cl), add = TRUE)
+  initialize <- function(libs, package_path) {
+    preloaded <- "castSDM" %in% loadedNamespaces()
+    is_installed <- file.exists(file.path(package_path, "Meta", "package.rds"))
+    if (is_installed) {
+      library <- dirname(package_path)
+      .libPaths(unique(c(library, libs)))
+      ns <- loadNamespace("castSDM", lib.loc = library)
+    } else {
+      .libPaths(libs)
+      if (!requireNamespace("pkgload", quietly = TRUE)) {
+        stop("pkgload is required for development-mode parallel workers.")
+      }
+      pkgload::load_all(package_path, quiet = TRUE, export_all = FALSE)
+      ns <- asNamespace("castSDM")
+    }
+    functions <- c(".cast_code_dependencies", ".cast_cv_worker_fold")
+    available <- all(vapply(functions, exists, logical(1), envir = ns, inherits = FALSE))
+    code <- if (available) get(functions[1L], envir = ns)(functions[-1L]) else NULL
+    list(
+      version = as.character(getNamespaceVersion(ns)),
+      path = normalizePath(getNamespaceInfo(ns, "path"), winslash = "/", mustWork = TRUE),
+      R = as.character(getRversion()),
+      code = code,
+      preloaded = preloaded
+    )
+  }
+  initialize <- utils::removeSource(initialize)
+  environment(initialize) <- baseenv()
+  actual <- parallel::clusterCall(cl, initialize, libraries, expected$path)
+  for (i in seq_along(actual)) .cast_check_worker(expected, actual[[i]], i)
+  ready <- TRUE
+  cl
+}
+
+.cast_code_identity <- function(fun) {
+  paste(deparse(fun, width.cutoff = 500L), collapse = "\n")
+}
+
+.cast_lock <- function(path, timeout = 0) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  lock <- filelock::lock(path, timeout = timeout)
+  if (is.null(lock)) cli::cli_abort("An active process holds {.path {path}}. Wait for that run before writing here.")
+  lock
+}
+
+.cast_atomic_rds <- function(value, path, compress = TRUE) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  temp <- tempfile(".cast-stage-", tmpdir = dirname(path), fileext = ".rds")
+  on.exit(if (file.exists(temp)) unlink(temp), add = TRUE)
+  saveRDS(value, temp, version = 3, compress = compress)
+  .cast_publish_raster(temp, path, overwrite = TRUE)
+  invisible(path)
+}
+
+.cast_cache_read <- function(path, key) {
+  if (is.null(path) || !file.exists(path)) return(NULL)
+  x <- tryCatch(readRDS(path), error = function(e) NULL)
+  if (!is.list(x) || !identical(x$schema, "cast_cache/3") || !identical(x$key, key) ||
+      !is.raw(x$payload) || !identical(x$digest,
+        digest::digest(x$payload, algo = "sha256", serialize = FALSE))) return(NULL)
+  if (length(x$files)) {
+    files <- file.path(dirname(path), names(x$files))
+    if (any(!file.exists(files)) || !identical(unname(tools::md5sum(files)), unname(x$files))) return(NULL)
+  }
+  tryCatch(unserialize(x$payload), error = function(e) NULL)
+}
+
+.cast_cache_write <- function(value, path, key, files = character(), compress = TRUE) {
+  if (is.null(path)) return(invisible(value))
+  if (length(files) && any(dirname(normalizePath(files, winslash = "/")) !=
+      normalizePath(dirname(path), winslash = "/", mustWork = FALSE)))
+    cli::cli_abort("Cached artifacts must share their receipt directory.")
+  hashes <- if (length(files)) stats::setNames(unname(tools::md5sum(files)), basename(files)) else character()
+  payload <- serialize(value, NULL, version = 3L)
+  .cast_atomic_rds(list(schema = "cast_cache/3", key = key, payload = payload,
+    digest = digest::digest(payload, algo = "sha256", serialize = FALSE), files = hashes), path,
+    compress = compress)
+  invisible(value)
+}
+
+.cast_gam_identity <- function(x, variables) {
+  if (inherits(x, "formula") || inherits(x, "terms")) {
+    allowed <- c(variables, "presence", "~", "+", "s")
+    if (all(all.names(x, functions = TRUE) %in% allowed))
+      attr(x, ".Environment") <- asNamespace("mgcv")
+  } else if (is.list(x)) {
+    for (i in seq_along(x)) x[i] <- list(.cast_gam_identity(x[[i]], variables))
+  }
+  x
+}
+
+.cast_fit_identity <- function(fit) {
+  memo <- getOption("castSDM.fit_identity_cache")
+  if (is.environment(memo) && identical(memo$fit, fit)) return(memo$key)
+  models <- lapply(fit$models, function(m) {
+    m$fit_elapsed_s <- NULL
+    m$warnings <- NULL
+    if (is.function(m$predict_function)) m$predict_function <- .cast_callback_identity(m$predict_function)
+    if (identical(m$type, "traditional") && identical(m$name, "gam"))
+      m$model <- .cast_gam_identity(m$model, fit$env_vars)
+    m
+  })
+  engines <- unique(vapply(names(models), function(m) .cast_engine_package(m) %||% "", character(1)))
+  versions <- vapply(engines[nzchar(engines)], function(p) {
+    if (requireNamespace(p, quietly = TRUE)) as.character(utils::packageVersion(p)) else "missing"
+  }, character(1))
+  key <- .cast_digest(list(
+    models = models, env_vars = fit$env_vars, scaling = fit$scaling,
+    calibration = fit$calibration, engines = versions,
+    formula_identity = .cast_code_identity(.cast_gam_identity),
+    code = .cast_code_dependencies(c("predict_single_model", ".cast_selected_gam_terms")),
+    schema = "cast_fit/3"
+  ))
+  if (is.environment(memo)) { memo$fit <- fit; memo$key <- key }
+  key
+}
+
+.cast_gam_terms <- function(info) {
+  if (!identical(info$name, "gam") || identical(info$type, "external")) return(NULL)
+  if (!requireNamespace("mgcv", quietly = TRUE)) return(NULL)
+  model <- info$model
+  if (!inherits(model, "gam") || !identical(model$family$link, "logit") ||
+      length(attr(model$terms, "offset")) ||
+      !is.null(model$call$offset) || !length(model$smooth)) return(NULL)
+  good <- vapply(model$smooth, function(s) length(s$term) == 1L &&
+    identical(s$by, "NA") && !inherits(s, "tensor.smooth"), logical(1))
+  if (!all(good)) return(NULL)
+  vars <- vapply(model$smooth, function(s) s$term, character(1))
+  labels <- vapply(model$smooth, function(s) s$label, character(1))
+  linear <- attr(model$pterms, "term.labels")
+  if (length(linear)) {
+    parsed <- lapply(linear, function(x) tryCatch(str2lang(x), error = function(e) NULL))
+    if (any(!vapply(parsed, is.symbol, logical(1)))) return(NULL)
+    linear_vars <- vapply(parsed, as.character, character(1))
+    if (any(!vapply(model$model[linear_vars], is.numeric, logical(1)))) return(NULL)
+    vars <- c(vars, linear_vars); labels <- c(labels, linear)
+  }
+  if (anyDuplicated(vars)) return(NULL)
+  stats::setNames(labels, vars)
+}
+
+.cast_selected_gam_terms <- function(model, newdata, terms = NULL) {
+  requested <- terms
+  smooths <- model$smooth
+  labels <- vapply(smooths, `[[`, character(1), "label")
+  linear <- attr(model$pterms, "term.labels") %||% character()
+  coefficients <- model$coefficients
+  terms <- terms %||% c(linear, labels)
+  numeric_column <- function(x) is.numeric(x) && is.null(dim(x))
+  if (!all(terms %in% c(linear, labels)) || !is.null(model$Xcentre) ||
+      length(attr(model$nsdf, "drop.ind")) || length(model$nsdf) != 1L ||
+      !identical(names(coefficients)[seq_len(model$nsdf)], c("(Intercept)", linear)) ||
+      !all(linear %in% names(newdata)) || !all(vapply(newdata[linear], numeric_column, logical(1))))
+    return(.cast_predict_gam(model, newdata, type = "terms", terms = requested))
+  out <- matrix(NA_real_, nrow(newdata), length(terms), dimnames = list(NULL, terms))
+  for (v in intersect(terms, linear)) out[, v] <- newdata[[v]] * coefficients[[v]]
+  for (v in intersect(terms, labels)) {
+    term <- smooths[[match(v, labels)]]
+    variable <- term$term
+    x <- if (length(variable) == 1L && identical(term$by, "NA")) newdata[[variable]]
+    values <- if (numeric_column(x)) unique(x)
+    data <- if (is.null(values)) newdata else stats::setNames(data.frame(values), variable)
+    term_coef <- coefficients[seq.int(term$first.para, term$last.para)]
+    score <- numeric(nrow(data))
+    block_size <- max(1000L, min(50000L, as.integer(floor(500000L / max(1L, length(term_coef))))))
+    for (block in seq_len(ceiling(nrow(data) / block_size))) {
+      first <- (block - 1L) * block_size + 1L
+      rows <- seq.int(first, min(first + block_size - 1L, nrow(data)))
+      basis <- mgcv::PredictMat(term, data[rows, , drop = FALSE])
+      score[rows] <- drop(basis %*% term_coef) + (attr(basis, "offset") %||% 0)
+    }
+    out[, v] <- if (!is.null(values) && length(values) < length(x)) score[match(x, values)] else score
+  }
+  attr(out, "constant") <- coefficients[1L]
+  out
+}

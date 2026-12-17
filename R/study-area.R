@@ -13,12 +13,16 @@
 #' @param method Character. How to define the study area:
 #'   - `"buffer"` (default): convex hull around occurrences + buffer.
 #'   - `"bbox_buffer"`: bounding box of occurrences + buffer (simpler shape).
+#'   - `"polygon"`: user-supplied ecological, biogeographic, or watershed polygon
+#'     via `polygon` (`sf`, `sfc`, or `terra::SpatVector`).
 #'   - `"full"`: entire non-NA extent of `raster_template` (no restriction).
+#' @param polygon Optional boundary polygon (`sf`, `sfc`, or `terra::SpatVector`)
+#'   used when `method = "polygon"`. Default `NULL`.
 #' @param buffer_km Numeric. Buffer distance in kilometers around occurrences.
 #'   Only used when `method` is `"buffer"` or `"bbox_buffer"`. Default `300`.
 #' @param min_cells Integer. Minimum number of valid cells required in the
-#'   study area. If the result has fewer cells, the buffer is automatically
-#'   expanded. Default `1000L`.
+#'   study area. For `"buffer"` and `"bbox_buffer"`, if the result has fewer
+#'   cells, the buffer is automatically expanded. Default `1000L`.
 #' @param verbose Logical. Print informational messages. Default `TRUE`.
 #'
 #' @return A `cast_study_area` object (S3 class) with components:
@@ -28,7 +32,7 @@
 #'   \item{boundary}{An `sf` polygon of the study area boundary.}
 #'   \item{n_cells}{Integer. Number of valid (non-NA) cells in the mask.}
 #'   \item{method}{Character. The method used.}
-#'   \item{buffer_km}{Numeric. The buffer distance used (NA for `"full"`).}
+#'   \item{buffer_km}{Numeric. The buffer distance used (NA for `"polygon"` and `"full"`).}
 #'   \item{n_occurrences}{Integer. Number of occurrence points provided.}
 #' }
 #'
@@ -37,12 +41,13 @@
 #' role of the accessible area in ecological niche modeling and species
 #' distribution modeling. *Ecological Modelling*, 222(11), 1810-1819.
 #'
-#' @seealso [cast_background()], [cast_compare()]
+#' @seealso [cast_background()], [cast_explain_raster()]
 #'
 #' @export
 cast_study_area <- function(occurrences,
                             raster_template,
-                            method = c("buffer", "bbox_buffer", "full"),
+                            method = c("buffer", "bbox_buffer", "polygon", "full"),
+                            polygon = NULL,
                             buffer_km = 300,
                             min_cells = 1000L,
                             verbose = TRUE) {
@@ -76,9 +81,9 @@ cast_study_area <- function(occurrences,
   }
 
   n_occ <- nrow(occ_sf)
-  # "full" needs no occurrence geometry at all, so the >=3-point rule only
-  # applies to hull/bbox methods.
-  if (method != "full" && n_occ < 3) {
+  # `"full"` and `"polygon"` do not build geometry from points, so the
+  # >=3-point rule only applies to hull/bbox methods.
+  if (method %in% c("buffer", "bbox_buffer") && n_occ < 3) {
     cli::cli_abort("Need at least 3 occurrence points (got {n_occ}).")
   }
 
@@ -95,6 +100,29 @@ cast_study_area <- function(occurrences,
     mask_r <- !is.na(raster_template[[1]])
     mask_r[mask_r == 0] <- NA
     boundary_sf <- .raster_extent_to_sf(raster_template)
+    used_buffer <- NA_real_
+
+  } else if (method == "polygon") {
+    if (is.null(polygon)) {
+      cli::cli_abort("Provide {.arg polygon} when {.code method = \"polygon\"}.")
+    }
+    if (inherits(polygon, "SpatVector")) {
+      poly_sf <- sf::st_as_sf(polygon)
+    } else if (inherits(polygon, c("sf", "sfc"))) {
+      poly_sf <- sf::st_as_sf(polygon)
+    } else {
+      cli::cli_abort("{.arg polygon} must be an {.cls sf}, {.cls sfc}, or {.cls SpatVector} object.")
+    }
+    geom_types <- unique(as.character(sf::st_geometry_type(poly_sf)))
+    if (!any(grepl("POLYGON", geom_types, fixed = TRUE))) {
+      cli::cli_abort("{.arg polygon} must contain polygon geometry (got {.val {geom_types}}).")
+    }
+    poly_sf <- tryCatch(
+      sf::st_transform(poly_sf, terra::crs(raster_template)),
+      error = function(e) poly_sf
+    )
+    boundary_sf <- sf::st_union(sf::st_geometry(poly_sf))
+    mask_r <- .mask_raster_by_polygon(raster_template, boundary_sf)
     used_buffer <- NA_real_
 
   } else if (method == "buffer") {
@@ -136,7 +164,7 @@ cast_study_area <- function(occurrences,
   # ---- Check minimum cells and expand if needed --------------------------------
   n_cells <- sum(terra::values(mask_r, mat = FALSE) == 1, na.rm = TRUE)
 
-  if (n_cells < min_cells && method != "full") {
+  if (n_cells < min_cells && method %in% c("buffer", "bbox_buffer")) {
     expanded_buffer <- buffer_km
     while (n_cells < min_cells && expanded_buffer < buffer_km * 3) {
       expanded_buffer <- expanded_buffer * 1.5

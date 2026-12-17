@@ -6,16 +6,11 @@
 #' was requested. No policy is selected from hold-out labels.
 #'
 #' @param object A `cast_result` from [cast_run()].
-#' @param comparison Optional `cast_comparison` from [cast_compare()].
 #' @param test_data Optional original hold-out frame for older results that
 #'   did not save evaluation predictions. Never supply training/refit data.
 #' @param output_dir Optional directory for diagnostic CSVs and an RDS object.
 #' @return A `cast_diagnostics` list of tables and interpretation notes.
 #' @details
-#' Saved-GAM concurvity and effective degrees of freedom describe response
-#' substitutability without refitting. Separate comparison support scopes
-#' distinguish changing factors from the static background; they are marginal
-#' range criteria, not joint support or causal identification.
 #' Score comparisons use first-repeat training OOF predictions with the
 #' declared ensemble weights held fixed. Native means the same fitted engine
 #' before its logit shift; it is not a fit with different class weights.
@@ -34,16 +29,12 @@
 #' integral; a constant score has AP equal to sampled prevalence. Historical
 #' `pr_auc` uses trapezoidal interpolation and is retained with that definition,
 #' except in the constant-baseline row where it is omitted.
-#' Support is a marginal training-quantile diagnostic, distinct from multivariate
-#' AOA. Model sign agreement is descriptive, not statistical confidence.
 #' @examples
 #' # After a run: diagnostics <- cast_diagnose(result)
 #' @export
-cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
+cast_diagnose <- function(object, test_data = NULL,
                           output_dir = NULL) {
   if (!inherits(object, "cast_result")) cli::cli_abort("object must be a cast_result.")
-  if (!is.null(comparison) && !inherits(comparison, "cast_comparison"))
-    cli::cli_abort("comparison must be a cast_comparison or NULL.")
   cv <- object$cv
   ev <- object$eval
   if (is.null(ev$predictions) && !is.null(test_data))
@@ -102,14 +93,8 @@ cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
   }
   bind <- function(x) if (length(x)) do.call(rbind, x) else NULL
   folds <- .cast_diagnostic_folds(cv)
-  range_support <- !is.null(comparison) && is.data.frame(comparison$support_scope) &&
-    nrow(comparison$support_scope) && all(comparison$support_scope$criterion == "observed_training_range")
-  support_definition <- if (range_support)
-    "Finite and within the observed training marginal range in current and ALL futures. This does not establish joint support or AOA." else
-    "Finite and within the declared marginal training-quantile envelope in current and ALL futures. Central tails are not necessarily outside observed ranges; neither box establishes multivariate AOA."
   definitions <- data.frame(metric = c("average_precision", "pr_auc", "brier/logloss", "omission_at_threshold",
-    "omission_5/10 (legacy)", "mpa (legacy)", "native_same_fit", "common_support", "model_sd",
-    "refit_reference_agreement"),
+    "omission_5/10 (legacy)", "mpa (legacy)", "native_same_fit", "model_sd"),
     definition = c("Non-interpolated precision-recall step integral (AP); constant-score baseline equals sampled positive fraction.",
     "Trapezoidal precision-recall area; not AP. A constant score gives (1 + prevalence)/2; omitted for the constant baseline row.",
     "Loss for sampled presence/background labels; not ecological probability calibration.",
@@ -117,14 +102,11 @@ cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
     "Presence omission below the top 5/10 percent cutoff of all evaluation scores; not training-presence omission.",
     "Fraction of evaluation sample above its presence-score 10th percentile; not geographic area.",
     "Same fitted engine before score shift; fitting weights and variables are unchanged.",
-    support_definition,
-    "Sample SD of paired model contrasts; not SE, confidence interval or significance.",
-    "At a common hold-out location with a finite map value, fraction of spatial refits matching the published change sign; majority opposition means more than half predict the opposite nonzero sign."))
-  notes <- data.frame(code = c("sampled_response", "holdout_policy", "oof_scope", "support_scope", "score_shift"),
+    "Sample SD of cross-algorithm contrasts; not SE, confidence interval or significance."))
+  notes <- data.frame(code = c("sampled_response", "holdout_policy", "oof_scope", "score_shift"),
     detail = c("Background labels are not verified absences; sampled prevalence changes probability losses and PR-AUC.",
       "Hold-out labels evaluate the declared policy only. Do not select a new policy on these labels.",
       "OOF score views, fold locations and AOA use repeat 1; fold_metrics and selection frequency cover all scheduled repeats.",
-      "Scenario-supported and all-scenario common-supported summaries have different denominators; quantify both.",
       "Declared logit shifts standardize scores; they do not establish probability calibration. Native same-fit OOF views are descriptive, not a new fitted policy."))
   if (is.null(p)) notes <- rbind(notes, data.frame(code = "missing_holdout_predictions",
     detail = "Older evaluation lacks predictions. Supply the original test_data to add ensemble diagnostics without refitting."))
@@ -136,33 +118,19 @@ cast_diagnose <- function(object, comparison = NULL, test_data = NULL,
       detail = "This older result evaluated unclamped predictors while its map protocol clamps. Historical evaluation is preserved; a new declared run is needed for matching validation."))
   if (nrow(folds %||% data.frame()) && any(folds$n_presence == 0 | folds$n_background == 0))
     notes <- rbind(notes, data.frame(code = "single_class_fold", detail = "At least one spatial fold lacks a response class; inspect coverage before using thresholds."))
-  spatial <- object$spatial_baseline
+    spatial <- object$spatial_baseline
   split <- NULL
-  needs_coordinates <- !is.null(comparison) && !is.null(cv$response_validation) &&
-    is.null(cv$response_validation$coordinates)
-  if (!is.null(object$output_dir) && (is.null(spatial) ||
-      needs_coordinates)) {
-    split <- tryCatch(.cast_figure_split(object), error = function(e) NULL)
-    if (is.null(spatial)) spatial <- .cast_spatial_baseline(split, object$protocol$coords_crs)
+  if (!is.null(object$output_dir) && is.null(spatial)) {
+    split_path <- file.path(object$output_dir %||% "", "stages", "01_prepare.rds")
+    split <- tryCatch(if (file.exists(split_path)) readRDS(split_path) else NULL, error = function(e) NULL)
+    if (!is.null(split)) spatial <- .cast_spatial_baseline(split, object$protocol$coords_crs)
   }
-  if (needs_coordinates && all(c("lon", "lat", "presence") %in% names(split$test)) &&
-      identical(split$test$presence, cv$response_validation$observations))
-    cv$response_validation$coordinates <- split$test[, c("lon", "lat"), drop = FALSE]
-  weights <- comparison$weights %||% policy$weights
-  refit_locations <- .cast_response_refit_locations(cv, comparison, object$protocol$coords_crs)
   d <- structure(list(holdout = bind(holdout), spatial_baseline = spatial,
     score_views_oof = bind(score_views),
     reliability_oof = bind(reliability), folds = folds, fold_metrics = cv$fold_metrics,
-    response_spatial_sensitivity = .cast_response_validation_summary(cv, weights, refit_locations),
-    response_refit_locations = refit_locations,
     selection_frequency = cv$selection_freq, score_offsets = cv$offsets,
-    gam_concurvity = .cast_gam_response_diagnostics(object),
-    comparison_support_scope = comparison$support_scope,
     ensemble_policy = if (!is.null(policy)) data.frame(model = names(policy$weights),
       weight = as.numeric(policy$weights), method = policy$method),
-    comparison_support = comparison$summary_common_support,
-    comparison_binary_common_support = comparison$binary_common_support,
-    model_agreement = comparison$agreement, threshold_sensitivity = comparison$threshold_sensitivity,
     metric_definitions = definitions, notes = notes), class = "cast_diagnostics")
   if (!is.null(output_dir)) {
     dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)

@@ -7,7 +7,7 @@
 cast_fit(
   data,
   screen = NULL,
-  models = c("rf", "maxent", "gam"),
+  models = c("gam", "maxent", "glm", "rf", "gbm"),
   response = "presence",
   rf_ntree = 500L,
   rf_mtry = NULL,
@@ -27,8 +27,8 @@ cast_fit(
 
 \item{screen}{A \code{cast_select} object from \code{\link[=cast_select]{cast_select()}}, or \code{NULL}.}
 
-\item{models}{Character vector. Models to fit: \code{"rf"}, \code{"maxent"},
-\code{"gam"}, \code{"glm"}, \code{"gbm"}. Default \code{c("rf", "maxent", "gam")}.}
+\item{models}{Character vector. Models to fit: \code{"gam"}, \code{"maxent"},
+\code{"glm"}, \code{"rf"}, \code{"gbm"}. Default \code{c("gam", "maxent", "glm", "rf", "gbm")}.}
 
 \item{response}{Character. Response column name. Default \code{"presence"}.}
 
@@ -96,8 +96,7 @@ detected in \code{data} are used.
 \item \strong{RF}: \code{\link[ranger:ranger]{ranger::ranger()}} with probability output.
 \item \strong{MaxEnt}: \code{\link[maxnet:maxnet]{maxnet::maxnet()}} with logistic output. The engine never
 clamps predictions internally; clamping to the training range is a
-package-level decision (see \code{\link[=cast_predict]{cast_predict()}} and
-\code{\link[=cast_compare]{cast_compare()}}, argument \code{clamp}).
+package-level decision (see \code{\link[=cast_predict]{cast_predict()}}, argument \code{clamp}).
 \item \strong{GAM}: \code{\link[mgcv:bam]{mgcv::bam()}} (default) or \code{\link[mgcv:gam]{mgcv::gam()}} with cubic regression
 splines (\code{bs = "cr"}, automatic thin-plate fallback for tied covariates).
 \item \strong{GLM}: \code{\link[stats:glm]{stats::glm()}} binomial logit model with linear and quadratic terms

@@ -5,7 +5,7 @@
 \title{Build a castSDM Analysis Protocol}
 \usage{
 cast_protocol(
-  models = c("rf", "maxent", "gam"),
+  models = c("gam", "maxent", "glm", "rf", "gbm"),
   train_fraction = 0.7,
   select_method = c("collinear", "collinear_bic", "vif", "bic", "full"),
   select_vif_threshold = 5,
@@ -41,8 +41,8 @@ cast_protocol(
 )
 }
 \arguments{
-\item{models}{Engines to fit: any of \code{"rf"}, \code{"maxent"}, \code{"gam"}.
-Default \code{c("rf", "maxent", "gam")}.}
+\item{models}{Engines to fit: any of \code{"gam"}, \code{"maxent"}, \code{"glm"}, \code{"rf"},
+\code{"gbm"}. Default \code{c("gam", "maxent", "glm", "rf", "gbm")}.}
 
 \item{train_fraction}{Hold-out fraction rule: fraction of rows assigned
 to the training split (spatial block split). Default \code{0.7}.}

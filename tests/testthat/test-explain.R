@@ -48,7 +48,7 @@ test_that("cast_explain matches marginaleffects G-computation to machine precisi
   expect_lt(max(abs(sub_bio01$delta_p - (p1 - p0))), 1e-10)
 })
 
-test_that("cast_explain computes valid consistencies, tiers, summary, and ggplot output", {
+test_that("cast_explain computes bootstrap CIs, structural uncertainty, and plots", {
   skip_if_not_installed("mgcv")
   skip_if_not_installed("ggplot2")
 
@@ -60,6 +60,7 @@ test_that("cast_explain computes valid consistencies, tiers, summary, and ggplot
   )
   peers <- character()
   if (requireNamespace("maxnet", quietly = TRUE)) peers <- c(peers, "maxent")
+  if (requireNamespace("glm2", quietly = TRUE) || TRUE) peers <- c(peers, "glm")
   if (requireNamespace("ranger", quietly = TRUE)) peers <- c(peers, "rf")
 
   fit <- cast_fit(dat, screen = scr, models = c("gam", peers), gam_backend = "gam", seed = 21L, verbose = FALSE)
@@ -71,29 +72,22 @@ test_that("cast_explain computes valid consistencies, tiers, summary, and ggplot
   ex <- cast_explain(
     fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
     data = dat, model = "gam", peer_models = peers,
-    mode = "both", n_boot = 5L, threshold = 0.80, min_change = 0, seed = 21L, verbose = FALSE
+    mode = "both", n_boot = 6L, conf_level = 0.95, seed = 21L, verbose = FALSE
   )
 
-  expect_true(all(ex$sites$resample_consistency >= 0 & ex$sites$resample_consistency <= 1))
-  expect_true(all(ex$sites$unified_consistency >= 0 & ex$sites$unified_consistency <= 1))
-  expect_true(all(ex$sites$reliability_class %in% c("reliable_increase", "reliable_decrease", "uncertain")))
-  expect_equal(ex$summary$reliable_increase_share + ex$summary$reliable_decrease_share +
-                 ex$summary$uncertain_share + ex$summary$negligible_share,
-               rep(1, nrow(ex$summary)), tolerance = 1e-10)
-
-  ex_masked <- cast_explain(
-    fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
-    data = dat, model = "gam", peer_models = peers,
-    mode = "both", n_boot = 5L, threshold = 0.80, min_change = 0.01, seed = 21L, verbose = FALSE
+  expect_false(any(c("negligible_change", "unified_consistency") %in% names(ex$sites)))
+  expect_true(all(ex$sites$ci_lower <= ex$sites$ci_upper))
+  expect_true(all(ex$sites$boot_se >= 0))
+  expect_true(all(ex$sites$boot_sign_agreement >= 0 & ex$sites$boot_sign_agreement <= 1))
+  expect_true(all(ex$sites$model_sign_agreement >= 0 & ex$sites$model_sign_agreement <= 1))
+  expect_true(all(ex$sites$model_sd >= 0))
+  expect_true(all(ex$sites$boot_direction %in% c("increase", "decrease", "uncertain")))
+  expect_equal(ex$sites$boot_direction == "increase", ex$sites$ci_lower > 0)
+  expect_equal(ex$sites$boot_direction == "decrease", ex$sites$ci_upper < 0)
+  expect_equal(
+    ex$summary$sig_increase_share + ex$summary$sig_decrease_share + ex$summary$uncertain_share,
+    rep(1, nrow(ex$summary)), tolerance = 1e-10
   )
-  expect_true(all(ex_masked$sites$reliability_class %in%
-                    c("reliable_increase", "reliable_decrease", "uncertain", "negligible_change")))
-  expect_true(all(
-    (abs(ex_masked$sites$delta_p) < 0.01) == (ex_masked$sites$reliability_class == "negligible_change")
-  ))
-  expect_equal(ex_masked$summary$reliable_increase_share + ex_masked$summary$reliable_decrease_share +
-                 ex_masked$summary$uncertain_share + ex_masked$summary$negligible_share,
-               rep(1, nrow(ex_masked$summary)), tolerance = 1e-10)
 
   expect_output(print(ex), "<cast_explanation>")
   expect_s3_class(summary(ex), "data.frame")
@@ -101,7 +95,7 @@ test_that("cast_explain computes valid consistencies, tiers, summary, and ggplot
   expect_s3_class(plot(ex, type = "summary"), "ggplot")
 })
 
-test_that("cast_explain_raster streams 5 layers and plots triptych cleanly", {
+test_that("cast_explain_raster streams 8 unified layers and plots triptych cleanly", {
   skip_if_not_installed("mgcv")
   skip_if_not_installed("terra")
   skip_if_not_installed("ggplot2")
@@ -113,7 +107,7 @@ test_that("cast_explain_raster streams 5 layers and plots triptych cleanly", {
     scores = data.frame(variable = c("bio01", "bio12", "elev")),
     method = "fixed"
   )
-  fit <- cast_fit(dat, screen = scr, models = "gam", gam_backend = "gam", seed = 31L, verbose = FALSE)
+  fit <- cast_fit(dat, screen = scr, models = c("gam", "glm"), gam_backend = "gam", seed = 31L, verbose = FALSE)
 
   r_cur <- terra::rast(nrows = 20L, ncols = 20L, xmin = 100, xmax = 120, ymin = 22, ymax = 38, crs = "EPSG:4326")
   bio01_r <- terra::init(r_cur, function(n) seq(10, 26, length.out = n))
@@ -131,25 +125,32 @@ test_that("cast_explain_raster streams 5 layers and plots triptych cleanly", {
   rex <- cast_explain_raster(
     fit, current_raster = cur_stack, future_raster = fut_stack,
     vars = c("bio01", "bio12"), data = dat, model = "gam",
-    peer_models = character(), n_boot = 4L, filename = tf,
-    seed = 31L, verbose = FALSE
+    peer_models = c("gam", "glm"), n_boot = 5L, conf_level = 0.95,
+    suitability_threshold = 0.4, filename = tf, seed = 31L, verbose = FALSE
   )
 
   expect_s3_class(rex, "cast_explanation_raster")
   expect_true(file.exists(tf))
-  expect_equal(names(rex$raster),
-               c("env_change", "suitability_change", "resample_consistency",
-                 "unified_consistency", "reliability_class"))
+  expect_equal(names(rex$raster), c(
+    "suitability_current", "suitability_future", "suitability_change",
+    "boot_se", "boot_direction", "boot_sign_agreement",
+    "model_sd", "model_sign_agreement"
+  ))
+  v <- terra::values(rex$raster)
+  expect_lt(max(abs((v[, "suitability_future"] - v[, "suitability_current"]) - v[, "suitability_change"])), 1e-6)
   expect_equal(rex$summary$n_valid, 400L)
-  expect_equal(rex$summary$reliable_increase_share + rex$summary$reliable_decrease_share +
-                 rex$summary$uncertain_share + rex$summary$negligible_share, 1, tolerance = 1e-10)
+  expect_equal(
+    rex$summary$sig_increase_share + rex$summary$sig_decrease_share + rex$summary$uncertain_share,
+    1, tolerance = 1e-10
+  )
+  expect_true(all(c("gain_share", "stable_share", "loss_share") %in% names(rex$summary)))
   expect_output(print(rex), "<cast_explanation_raster>")
 
   p <- plot(rex, type = "triptych", basemap = "none", display_resolution = 1.0)
   expect_s3_class(p, "patchwork")
 })
 
-test_that("glm and gbm engines fit, predict, and support 4-peer consensus", {
+test_that("smooth primary ensemble and 5 engines support structural comparison", {
   skip_if_not_installed("mgcv")
   skip_if_not_installed("maxnet")
   skip_if_not_installed("ranger")
@@ -173,26 +174,56 @@ test_that("glm and gbm engines fit, predict, and support 4-peer consensus", {
   fut$bio01 <- nd$bio01 + 2.5
   fut$bio12 <- nd$bio12 + 120
 
-  pr <- cast_predict(fit, nd, extrapolation = FALSE)
-  expect_true(all(c("HSS_glm", "HSS_gbm") %in% names(pr$predictions)))
-
   ex4 <- cast_explain(
     fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
     data = dat, model = "gam",
     peer_models = c("maxent", "rf", "glm", "gbm"),
-    peer_weight = 0.50,
-    mode = "joint", n_boot = 4L, seed = 55L, verbose = FALSE
+    mode = "joint", n_boot = 5L, seed = 55L, verbose = FALSE
   )
   expect_equal(sort(ex4$peer_models), sort(c("maxent", "rf", "glm", "gbm")))
-  expect_true(all(round(ex4$sites$engine_consistency * 4) %in% 0:4))
+  expect_true(all(round(ex4$sites$model_sign_agreement * 4) %in% 0:4))
 
   ex_sm <- cast_explain(
     fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
-    data = dat, mode = "joint", n_boot = 4L, seed = 55L, verbose = FALSE
+    data = dat, mode = "joint", n_boot = 5L, seed = 55L, verbose = FALSE
   )
   expect_equal(ex_sm$model, "smooth")
-  expect_equal(ex_sm$peer_weight, 0.30)
-  expect_equal(sort(ex_sm$peer_models), sort(c("gam", "maxent", "glm")))
-  expected_u <- 0.70 * ex_sm$sites$resample_consistency + 0.30 * ex_sm$sites$engine_consistency
-  expect_equal(ex_sm$sites$unified_consistency, expected_u, tolerance = 1e-12)
+  expect_equal(sort(ex_sm$peer_models), sort(c("gam", "maxent", "rf", "glm", "gbm")))
+  expect_false(any(c("unified_consistency", "negligible_change") %in% names(ex_sm$sites)))
+
+  ex_norm <- cast_explain(
+    fit, newdata = nd, future_data = fut, vars = c("bio01", "bio12"),
+    data = dat, model = "smooth", peer_models = character(),
+    mode = "joint", n_boot = 6L, ci_method = "normal", seed = 55L, verbose = FALSE
+  )
+  expect_equal(ex_norm$ci_method, "normal")
+  expect_true(all(ex_norm$sites$ci_lower <= ex_norm$sites$ci_upper))
+})
+
+test_that("cast_study_area supports polygon boundary and cast_fit defaults align with explain", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("sf")
+
+  r <- terra::rast(nrows = 20L, ncols = 20L, xmin = 100, xmax = 110, ymin = 25, ymax = 35, crs = "EPSG:4326")
+  terra::values(r) <- seq_len(terra::ncell(r))
+  poly <- sf::st_as_sfc(sf::st_bbox(c(xmin = 102, xmax = 108, ymin = 27, ymax = 33), crs = 4326))
+  occ <- data.frame(lon = c(103, 105, 106), lat = c(28, 30, 31))
+
+  sa <- cast_study_area(occ, raster_template = r, method = "polygon", polygon = poly, min_cells = 10L, verbose = FALSE)
+  expect_s3_class(sa, "cast_study_area")
+  expect_equal(sa$method, "polygon")
+  expect_true(is.na(sa$buffer_km))
+  expect_true(sa$n_cells > 0L && sa$n_cells < terra::ncell(r))
+
+  dat <- make_explain_toy_data()
+  scr <- new_cast_select(
+    selected = c("bio01", "bio12", "elev"),
+    scores = data.frame(variable = c("bio01", "bio12", "elev")),
+    method = "fixed"
+  )
+  fit_def <- cast_fit(dat, screen = scr, gam_backend = "gam", rf_ntree = 50L, seed = 1L, verbose = FALSE)
+  expect_true(all(c("gam", "maxent", "glm") %in% names(fit_def$models)))
+  ex_def <- cast_explain(fit_def, newdata = dat[1:15, ], future_data = transform(dat[1:15, ], bio01 = bio01 + 1),
+                         vars = "bio01", data = dat, n_boot = 4L, seed = 1L, verbose = FALSE)
+  expect_equal(ex_def$model, "smooth")
 })

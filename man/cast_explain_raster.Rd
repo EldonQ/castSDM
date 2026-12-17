@@ -3,7 +3,7 @@
 \name{cast_explain_raster}
 \alias{cast_explain_raster}
 \alias{print.cast_explanation_raster}
-\title{Stream Site-Level Climate Attribution and Consensus Reliability Maps}
+\title{Stream Site-Level Climate Attribution and Statistical Uncertainty Maps}
 \usage{
 cast_explain_raster(
   object,
@@ -12,14 +12,13 @@ cast_explain_raster(
   vars = NULL,
   data = NULL,
   model = "smooth",
-  peer_models = c("maxent", "glm"),
-  peer_weight = 0.3,
-  n_boot = 20L,
+  peer_models = NULL,
+  n_boot = 50L,
   folds = NULL,
-  threshold = 0.8,
-  min_change = 0.01,
+  conf_level = 0.95,
+  ci_method = c("quantile", "normal"),
   subsample_frac = 0.8,
-  env_change_var = NULL,
+  suitability_threshold = NULL,
   mask = NULL,
   filename = NULL,
   block_size = 200000L,
@@ -51,37 +50,31 @@ variables shared by \code{fit$env_vars} and \code{names(future_data)}.}
 \code{"maxent"}, and \code{"glm"}), or a single fitted engine (\code{"gam"}, \code{"maxent"},
 \code{"rf"}, \code{"glm"}, \code{"gbm"}).}
 
-\item{peer_models}{Character vector of continuous peer engines used for
-cross-engine direction consistency. Default \code{c("maxent", "glm")}. When
-\code{model = "smooth"}, constituent smooth engines (\code{"gam"}, \code{"maxent"},
-\code{"glm"}) vote together against the ensemble shift.}
+\item{peer_models}{Character vector of comparison SDM engines used to quantify
+cross-algorithm structural uncertainty (\code{model_sd} and
+\code{model_sign_agreement}). Default \code{NULL} automatically uses all fitted
+models present in \code{object} (pass \code{character()} to skip peer models).}
 
-\item{peer_weight}{Numeric in \verb{[0, 1]}. Weight assigned to cross-engine peer
-agreement relative to spatial-block resampling agreement (\code{1 - peer_weight}).
-Default \code{0.30}.}
-
-\item{n_boot}{Integer. Number of spatial-block-stratified repeated refits.
-Default \code{20L}.}
+\item{n_boot}{Integer. Number of spatial-block-stratified bootstrap refits.
+Default \code{50L}.}
 
 \item{folds}{Optional integer vector of spatial block labels for \code{data}.
 Automatically reused from \code{object$cv$folds} when available.}
 
-\item{threshold}{Numeric in \verb{(0, 1]}. Direction-consistency threshold used to
-classify substantive shifts as \code{"reliable_increase"} or \code{"reliable_decrease"}
-versus \code{"uncertain"}. Default \code{0.80}.}
+\item{conf_level}{Numeric in \verb{(0, 1)}. Confidence level for spatial-block
+bootstrap intervals (\code{ci_lower}, \code{ci_upper}) and directional inference
+(\code{boot_direction}). Default \code{0.95}.}
 
-\item{min_change}{Numeric >= 0. Minimum absolute probability change
-\verb{|delta_p|} required to assign a directional confidence class; smaller
-shifts are labelled \code{"negligible_change"} (\code{code = 2}, displayed as
-\code{"No major change"}) to avoid highlighting trivial background noise. Set to
-\code{0} to classify all cells regardless of shift magnitude. Default \code{0.01}.}
+\item{ci_method}{Character. Confidence interval method: \code{"quantile"}
+(default empirical bootstrap percentiles) or \code{"normal"} (normal
+approximation using bootstrap mean and SE).}
 
 \item{subsample_frac}{Numeric fraction drawn per spatial-block-stratified
 refit. Default \code{0.80}.}
 
-\item{env_change_var}{Character. Predictor name whose raw difference
-(\code{future - current}) is recorded in layer \code{env_change}. Defaults to
-\code{vars[1L]}.}
+\item{suitability_threshold}{Optional numeric suitability threshold in
+\verb{[0, 1]} (for example from \code{\link[=cast_evaluate]{cast_evaluate()}}) to compute consistent
+binary habitat \code{gain_share}, \code{stable_share}, and \code{loss_share} in \code{summary}.}
 
 \item{mask}{Optional \code{terra::SpatRaster} study-area mask (\code{1} = inside,
 \code{0}/\code{NA} = outside).}
@@ -103,15 +96,17 @@ written to a temporary GeoTIFF and loaded cleanly as a \code{SpatRaster}.}
 \item{...}{Unused additional arguments.}
 }
 \value{
-A \code{cast_explanation_raster} object containing \code{raster} (5-layer
-\code{terra::SpatRaster}), \code{summary}, \code{vars}, \code{env_change_var}, \code{threshold},
-\code{model}, and \code{peer_models}.
+A \code{cast_explanation_raster} object containing \code{raster} (8-layer
+\code{terra::SpatRaster}), \code{summary}, \code{vars}, \code{conf_level},
+\code{suitability_threshold}, \code{model}, and \code{peer_models}.
 }
 \description{
 Evaluates \code{\link[=cast_explain]{cast_explain()}} block-by-block across aligned \code{terra::SpatRaster}
-stacks of baseline and counterfactual/future conditions, returning a 5-layer
-raster product (\code{env_change}, \code{suitability_change}, \code{resample_consistency},
-\code{unified_consistency}, and \code{reliability_class}).
+stacks of baseline and future conditions using the exact same fitted primary
+model for suitability predictions and uncertainty diagnostics. Returns an
+8-layer \code{SpatRaster}: \code{suitability_current}, \code{suitability_future},
+\code{suitability_change}, \code{boot_se}, \code{boot_direction}, \code{boot_sign_agreement},
+\code{model_sd}, and \code{model_sign_agreement}.
 }
 \seealso{
 \code{\link[=cast_explain]{cast_explain()}}, \code{\link[=plot.cast_explanation_raster]{plot.cast_explanation_raster()}}, \code{\link[=cast_run]{cast_run()}}

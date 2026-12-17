@@ -112,5 +112,5 @@ function falls back to a weighted mean of the per-model thresholds and
 warns that this is only an approximation.
 }
 \seealso{
-\code{\link[=cast_cv]{cast_cv()}}, \code{\link[=cast_predict]{cast_predict()}}, \code{\link[=cast_compare]{cast_compare()}}
+\code{\link[=cast_cv]{cast_cv()}}, \code{\link[=cast_predict]{cast_predict()}}, \code{\link[=cast_explain_raster]{cast_explain_raster()}}
 }

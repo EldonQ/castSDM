@@ -7,7 +7,8 @@
 cast_study_area(
   occurrences,
   raster_template,
-  method = c("buffer", "bbox_buffer", "full"),
+  method = c("buffer", "bbox_buffer", "polygon", "full"),
+  polygon = NULL,
   buffer_km = 300,
   min_cells = 1000L,
   verbose = TRUE
@@ -25,15 +26,20 @@ non-NA in this template can be part of the study area.}
 \itemize{
 \item \code{"buffer"} (default): convex hull around occurrences + buffer.
 \item \code{"bbox_buffer"}: bounding box of occurrences + buffer (simpler shape).
+\item \code{"polygon"}: user-supplied ecological, biogeographic, or watershed polygon
+via \code{polygon} (\code{sf}, \code{sfc}, or \code{terra::SpatVector}).
 \item \code{"full"}: entire non-NA extent of \code{raster_template} (no restriction).
 }}
+
+\item{polygon}{Optional boundary polygon (\code{sf}, \code{sfc}, or \code{terra::SpatVector})
+used when \code{method = "polygon"}. Default \code{NULL}.}
 
 \item{buffer_km}{Numeric. Buffer distance in kilometers around occurrences.
 Only used when \code{method} is \code{"buffer"} or \code{"bbox_buffer"}. Default \code{300}.}
 
 \item{min_cells}{Integer. Minimum number of valid cells required in the
-study area. If the result has fewer cells, the buffer is automatically
-expanded. Default \code{1000L}.}
+study area. For \code{"buffer"} and \code{"bbox_buffer"}, if the result has fewer
+cells, the buffer is automatically expanded. Default \code{1000L}.}
 
 \item{verbose}{Logical. Print informational messages. Default \code{TRUE}.}
 }
@@ -45,7 +51,7 @@ CRS as \code{raster_template}.}
 \item{boundary}{An \code{sf} polygon of the study area boundary.}
 \item{n_cells}{Integer. Number of valid (non-NA) cells in the mask.}
 \item{method}{Character. The method used.}
-\item{buffer_km}{Numeric. The buffer distance used (NA for \code{"full"}).}
+\item{buffer_km}{Numeric. The buffer distance used (NA for \code{"polygon"} and \code{"full"}).}
 \item{n_occurrences}{Integer. Number of occurrence points provided.}
 }
 }
@@ -61,5 +67,5 @@ role of the accessible area in ecological niche modeling and species
 distribution modeling. \emph{Ecological Modelling}, 222(11), 1810-1819.
 }
 \seealso{
-\code{\link[=cast_background]{cast_background()}}, \code{\link[=cast_compare]{cast_compare()}}
+\code{\link[=cast_background]{cast_background()}}, \code{\link[=cast_explain_raster]{cast_explain_raster()}}
 }

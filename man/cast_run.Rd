@@ -18,8 +18,7 @@ cast_run(
   verbose = TRUE,
   prepared = NULL,
   cache_dir = NULL,
-  resume = TRUE,
-  response_data = NULL
+  resume = TRUE
 )
 }
 \arguments{
@@ -30,8 +29,9 @@ and the environmental predictors.}
 predictors) for per-site prediction and the ensemble table.}
 
 \item{env_raster, future_rasters}{Deprecated legacy arguments; raster scenario
-projection is now handled by \code{\link[=cast_compare]{cast_compare()}} after \code{cast_run()}. Passing
-\code{env_raster} aborts with a clear pointer to \code{\link[=cast_compare]{cast_compare()}}.}
+attribution and mapping are handled by \code{\link[=cast_explain_raster]{cast_explain_raster()}} and
+\code{\link[=cast_predict]{cast_predict()}} after \code{cast_run()}. Passing \code{env_raster} aborts with a
+clear pointer.}
 
 \item{protocol}{A \code{\link[=cast_protocol]{cast_protocol()}} object.}
 
@@ -58,11 +58,6 @@ output location does not invalidate fitted models. No future data or
 plotting settings enter a training-stage key.}
 
 \item{resume}{Reuse verified matching training-stage cache entries.}
-
-\item{response_data}{Optional fixed hold-out scenario data as in \code{\link[=cast_cv]{cast_cv()}}.
-Its current predictors must exactly match the prepared hold-out in row
-order. Future values must cover every eligible candidate, not just the
-final selection, so fold-specific climate predictors are changed correctly.}
 }
 \value{
 A \code{cast_result} object carrying \code{screen}, \code{fit} (training split),
@@ -100,5 +95,5 @@ restored afterwards.
 \seealso{
 \code{\link[=cast_protocol]{cast_protocol()}}, \code{\link[=cast_select]{cast_select()}}, \code{\link[=cast_cv]{cast_cv()}},
 \code{\link[=cast_evaluate]{cast_evaluate()}}, \code{\link[=cast_explain]{cast_explain()}}, \code{\link[=cast_explain_raster]{cast_explain_raster()}},
-\code{\link[=cast_compare]{cast_compare()}}, \code{\link[=cast_report_odmap]{cast_report_odmap()}}
+\code{\link[=cast_report_odmap]{cast_report_odmap()}}
 }

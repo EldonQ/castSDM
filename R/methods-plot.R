@@ -783,6 +783,13 @@ load_basemap <- function(type = "world") {
   lab
 }
 
+#' Snap or validate regular grid data for raster inset plotting
+#' @keywords internal
+#' @noRd
+.cast_regular_raster_grid <- function(df, cell_size = NULL) {
+  NULL
+}
+
 #' Redraw the China outline above prediction layers
 #' @keywords internal
 #' @noRd

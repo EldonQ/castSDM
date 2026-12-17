@@ -4,12 +4,10 @@
 \alias{cast_diagnose}
 \title{Diagnose a Fitted Workflow without Refitting}
 \usage{
-cast_diagnose(object, comparison = NULL, test_data = NULL, output_dir = NULL)
+cast_diagnose(object, test_data = NULL, output_dir = NULL)
 }
 \arguments{
 \item{object}{A \code{cast_result} from \code{\link[=cast_run]{cast_run()}}.}
-
-\item{comparison}{Optional \code{cast_comparison} from \code{\link[=cast_compare]{cast_compare()}}.}
 
 \item{test_data}{Optional original hold-out frame for older results that
 did not save evaluation predictions. Never supply training/refit data.}
@@ -26,10 +24,6 @@ composition, selection stability, and training OOF score-scale comparisons.
 was requested. No policy is selected from hold-out labels.
 }
 \details{
-Saved-GAM concurvity and effective degrees of freedom describe response
-substitutability without refitting. Separate comparison support scopes
-distinguish changing factors from the static background; they are marginal
-range criteria, not joint support or causal identification.
 Score comparisons use first-repeat training OOF predictions with the
 declared ensemble weights held fixed. Native means the same fitted engine
 before its logit shift; it is not a fit with different class weights.
@@ -48,8 +42,6 @@ Average precision (AP) uses the non-interpolated precision-recall step
 integral; a constant score has AP equal to sampled prevalence. Historical
 \code{pr_auc} uses trapezoidal interpolation and is retained with that definition,
 except in the constant-baseline row where it is omitted.
-Support is a marginal training-quantile diagnostic, distinct from multivariate
-AOA. Model sign agreement is descriptive, not statistical confidence.
 }
 \examples{
 # After a run: diagnostics <- cast_diagnose(result)

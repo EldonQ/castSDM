@@ -10,8 +10,8 @@
 #'
 #' @param data A `data.frame` with `presence` column and predictor variables.
 #' @param screen A `cast_select` object from [cast_select()], or `NULL`.
-#' @param models Character vector. Models to fit: `"rf"`, `"maxent"`,
-#'   `"gam"`, `"glm"`, `"gbm"`. Default `c("rf", "maxent", "gam")`.
+#' @param models Character vector. Models to fit: `"gam"`, `"maxent"`,
+#'   `"glm"`, `"rf"`, `"gbm"`. Default `c("gam", "maxent", "glm", "rf", "gbm")`.
 #' @param response Character. Response column name. Default `"presence"`.
 #' @param rf_ntree Integer. Number of RF trees. Default `500`.
 #' @param rf_mtry Integer. RF variables considered at each split. Default
@@ -57,8 +57,7 @@
 #' - **RF**: [ranger::ranger()] with probability output.
 #' - **MaxEnt**: [maxnet::maxnet()] with logistic output. The engine never
 #'   clamps predictions internally; clamping to the training range is a
-#'   package-level decision (see [cast_predict()] and
-#'   [cast_compare()], argument `clamp`).
+#'   package-level decision (see [cast_predict()], argument `clamp`).
 #' - **GAM**: [mgcv::bam()] (default) or [mgcv::gam()] with cubic regression
 #'   splines (`bs = "cr"`, automatic thin-plate fallback for tied covariates).
 #' - **GLM**: [stats::glm()] binomial logit model with linear and quadratic terms
@@ -93,7 +92,7 @@
 #' @export
 cast_fit <- function(data,
                      screen       = NULL,
-                     models       = c("rf", "maxent", "gam"),
+                     models       = c("gam", "maxent", "glm", "rf", "gbm"),
                      response     = "presence",
                      rf_ntree     = 500L,
                      rf_mtry      = NULL,

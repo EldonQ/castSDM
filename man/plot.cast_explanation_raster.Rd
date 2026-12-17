@@ -2,13 +2,15 @@
 % Please edit documentation in R/explain.R
 \name{plot.cast_explanation_raster}
 \alias{plot.cast_explanation_raster}
-\title{Plot the Three Core Counterfactual and Spatial Reliability Maps}
+\title{Plot Counterfactual Suitability and Uncertainty Raster Maps}
 \usage{
 \method{plot}{cast_explanation_raster}(
   x,
-  type = c("triptych", "env_change", "suitability", "reliability"),
+  type = c("triptych", "suitability", "current", "future", "direction", "agreement",
+    "uncertainty"),
   basemap = c("none", "world", "china"),
   display_resolution = 0.06,
+  mask_unsuitable = FALSE,
   title = NULL,
   ...
 )
@@ -16,14 +18,19 @@
 \arguments{
 \item{x}{A \code{cast_explanation_raster} object.}
 
-\item{type}{One of \code{"triptych"}, \code{"env_change"}, \code{"suitability"}, or
-\code{"reliability"}. Default \code{"triptych"}.}
+\item{type}{One of \code{"triptych"} (three-panel summary of \code{suitability_change},
+\code{boot_direction}, and \code{model_sign_agreement}), \code{"suitability"}, \code{"current"},
+\code{"future"}, \code{"direction"}, \code{"agreement"}, or \code{"uncertainty"}. Default \code{"triptych"}.}
 
 \item{basemap}{Geographic basemap: \code{"none"}, \code{"world"}, or \code{"china"}.
 Default \code{"none"}.}
 
 \item{display_resolution}{Target display resolution in degrees for WGS84
 reprojection when rendering \code{triptych} or \code{china} basemaps. Default \code{0.06}.}
+
+\item{mask_unsuitable}{Logical. When \code{TRUE} and \code{x$suitability_threshold}
+is available, hides cells where both current and future suitability stay
+below the threshold. Default \code{FALSE}.}
 
 \item{title}{Optional super-title passed to \code{patchwork::plot_annotation()}.}
 
@@ -33,8 +40,7 @@ reprojection when rendering \code{triptych} or \code{china} basemaps. Default \c
 A \code{ggplot2} or \code{patchwork} plot object.
 }
 \description{
-Renders a publication-ready three-panel map triptych (\code{env_change},
-\code{suitability_change}, and \code{reliability_class}) from a
-\code{\link[=cast_explain_raster]{cast_explain_raster()}} object, with optional China boundaries and South China
-Sea nine-dash-line inset.
+Renders publication-ready panels (\code{suitability_change}, \code{boot_direction},
+\code{model_sign_agreement}, \code{suitability_current}, \code{suitability_future}, \code{boot_se},
+\code{model_sd}) from a \code{\link[=cast_explain_raster]{cast_explain_raster()}} object.
 }

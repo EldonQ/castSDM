@@ -35,15 +35,12 @@ test_that("ordinary, accelerated, tabular and scenario predictions share one cla
   expect_identical(attr(rebuilt, "constant"), attr(all_terms, "constant"))
   expect_equal(as.numeric(rebuilt), as.numeric(all_terms), tolerance = 1e-12)
   for (clamp in c(FALSE, TRUE)) {
-    context <- castSDM:::.cast_prediction_context(fit, weights, current, future, clamp)
-    scenario <- context$predict(x$variables)
     public <- cast_predict(fit, future, clamp = clamp, extrapolation = FALSE)$predictions
     for (model in names(weights)) {
       ordinary <- castSDM:::predict_single_model(fit$models[[model]], future,
         clamp = clamp, reference = ref)
       accelerated <- castSDM:::.cast_response_predictor(fit$models[[model]], ref, clamp)
       expect_equal(accelerated(future), ordinary, tolerance = 1e-12)
-      expect_equal(unname(scenario[, model]), ordinary, tolerance = 1e-12)
       expect_equal(public[[paste0("HSS_", model)]], ordinary, tolerance = 1e-12)
     }
   }

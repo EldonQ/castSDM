@@ -1,3 +1,40 @@
+# castSDM 0.91.0
+
+- **Standardized Defaults Across Fitting & Explanation**: Updated `cast_fit()`
+  and `cast_protocol()` default `models = c("gam", "maxent", "glm", "rf", "gbm")`
+  so fitted objects align cleanly with `cast_explain()` and
+  `cast_explain_raster()`, where `peer_models = NULL` automatically resolves to
+  all fitted engines.
+- **Stronger Bootstrap Uncertainty Defaults**: Raised default `n_boot = 50L`
+  and added `ci_method = c("quantile", "normal")` in `cast_explain()` and
+  `cast_explain_raster()`; softened the uncertain map palette color to light
+  neutral gray (`#E5E7EB`).
+- **Ecological Polygon Study Areas & Standard Background Sizing**: Added
+  `method = "polygon"` (`polygon` accepting `sf`, `sfc`, or `terra::SpatVector`)
+  to `cast_study_area()`, and standardized `cast_background()` default to
+  `n_bg = 10000L` (capped cleanly to available study-area cells, with
+  `n_bg = NULL` retained for presence-adaptive sizing).
+
+# castSDM 0.90.0
+
+- **Statistical & Model-Consistent Refactor**: Replaced all heuristic scoring
+  and post-hoc thresholds in `cast_explain()` and `cast_explain_raster()`
+  (`min_change = 0.01`, `"negligible_change"`, weighted `0.70/0.30`
+  `unified_consistency`, and `0.80` four-tier classification) with standard
+  spatial-block bootstrap confidence intervals (`ci_lower`, `ci_upper`,
+  `boot_se`, `boot_direction` at `conf_level = 0.95`) and separate
+  cross-algorithm structural uncertainty (`model_sd`, `model_sign_agreement`).
+- **Unified Raster Stream (8 Layers)**: `cast_explain_raster()` now exports
+  `suitability_current`, `suitability_future`, `suitability_change`, `boot_se`,
+  `boot_direction`, `boot_sign_agreement`, `model_sd`, and
+  `model_sign_agreement` from the exact same primary model (plus optional
+  `suitability_threshold` habitat gain/stable/loss summary), guaranteeing
+  zero mismatch between suitability projection and counterfactual attribution.
+- **Obsolete Code Removal**: Removed legacy factorial scenario-comparison
+  (`cast_compare()`, `cast_attribution()`), figure batching (`cast_figures()`),
+  `cast_workflow()`, `cast_explore()`, and Shiny `cast_app()` modules along with
+  their unused dependencies (`shiny`, `bslib`, `leaflet`, `callr`, `zip`, `rpart`).
+
 # castSDM 0.84.0
 
 - **Substantive Change Masking (`min_change = 0.01`) & Plain Ecological Labels**:

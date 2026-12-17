@@ -44,8 +44,9 @@
 #' @param env_data Optional `data.frame` of environmental values (same
 #'   predictors) for per-site prediction and the ensemble table.
 #' @param env_raster,future_rasters Deprecated legacy arguments; raster scenario
-#'   projection is now handled by [cast_compare()] after `cast_run()`. Passing
-#'   `env_raster` aborts with a clear pointer to [cast_compare()].
+#'   attribution and mapping are handled by [cast_explain_raster()] and
+#'   [cast_predict()] after `cast_run()`. Passing `env_raster` aborts with a
+#'   clear pointer.
 #' @param protocol A [cast_protocol()] object.
 #' @param select_var_id,select_category Data-aligned selection metadata
 #'   passed to [cast_select()] (e.g. variable-level identities and
@@ -68,13 +69,9 @@
 #'   `cv`, `eval` (one-shot hold-out), `fit_full` (full-data refit),
 #'   `predict`/`ensemble` (when `env_data` is supplied), `projection` (`NULL`),
 #'   the effective `protocol` and the receipt log. Stage files live under `output_dir` when supplied.
-#' @param response_data Optional fixed hold-out scenario data as in [cast_cv()].
-#'   Its current predictors must exactly match the prepared hold-out in row
-#'   order. Future values must cover every eligible candidate, not just the
-#'   final selection, so fold-specific climate predictors are changed correctly.
 #' @seealso [cast_protocol()], [cast_select()], [cast_cv()],
 #'   [cast_evaluate()], [cast_explain()], [cast_explain_raster()],
-#'   [cast_compare()], [cast_report_odmap()]
+#'   [cast_report_odmap()]
 #' @export
 cast_run <- function(species_data,
                      env_data = NULL,
@@ -87,7 +84,7 @@ cast_run <- function(species_data,
                      output_dir = NULL,
                      report_meta = list(),
                      verbose = TRUE, prepared = NULL, cache_dir = NULL,
-                     resume = TRUE, response_data = NULL) {
+                     resume = TRUE) {
   protocol <- .cast_validate_protocol(protocol)
   cl <- match.call()
   if (!is.data.frame(species_data)) {
@@ -96,10 +93,10 @@ cast_run <- function(species_data,
     )
   }
   if (!is.null(env_raster) || !is.null(future_rasters)) {
-    cli::cli_abort("Raster scenario projection is handled by cast_compare(); run cast_run() for training/validation and pass the result to cast_compare().")
+    cli::cli_abort("Raster projection/explanation is handled by cast_explain_raster() after cast_run().")
   }
   if (is.null(env_data)) {
-    cli::cli_inform("{.arg env_data} not supplied: this cast_run stage returns training/validation results; a separate cast_compare call can project scenarios.")
+    cli::cli_inform("{.arg env_data} not supplied: this cast_run stage returns training/validation results; pass the result to cast_explain_raster() or cast_predict() for spatial outputs.")
   }
   out <- .cast_run_dirs(output_dir)
   if (!is.null(output_dir)) {
@@ -213,12 +210,6 @@ cast_run <- function(species_data,
     cli::cli_inform("Spatial design: {usable}/{nrow(design)} test folds can estimate discrimination; the smallest training presence count is {design$train_presence[worst]} (repeat {design$replicate[worst]}, fold {design$fold[worst]}).")
   }
 
-  response_data <- .cast_response_validation_data(response_data, split$env_vars)
-  if (!is.null(response_data) && !isTRUE(all.equal(
-      response_data$current[, split$env_vars, drop = FALSE],
-      split$test[, split$env_vars, drop = FALSE], check.attributes = FALSE)))
-    cli::cli_abort("cast_run response_data$current must match the prepared hold-out predictors in row order; hold-out labels are never used for explanation fitting.")
-
   # ---- 2. Variable selection (training split only) ------------------------
   if (verbose) cli::cli_h2("Select: {protocol$select_method} on the training split")
   stage_started <- Sys.time()
@@ -268,12 +259,6 @@ cast_run <- function(species_data,
     num_threads = protocol$num_threads, seed = protocol$seed, verbose = verbose
   ))
   fit$screen <- screen
-  gam_terms <- .cast_gam_response_diagnostics(list(fit = fit))
-  fit$diagnostics$gam_concurvity <- gam_terms
-  if (verbose && is.data.frame(gam_terms)) {
-    smooths <- gam_terms[gam_terms$term != "para", , drop = FALSE]
-    cli::cli_inform("GAM: {nrow(smooths)} smooth terms; {sum(smooths$estimate > .9, na.rm = TRUE)} with concurvity estimate > 0.9. VIF screens linear redundancy; these are interpretation diagnostics, not automatic removal rules.")
-  }
   add_receipt("03_fit",
     .cast_digest(list(split$train, screen$selected, protocol$models,
                       protocol$rf_ntree, protocol$rf_mtry,
@@ -281,8 +266,7 @@ cast_run <- function(species_data,
                       protocol$maxent_regmult, protocol$gam_backend, protocol$tune,
                       protocol$tune_folds, protocol$prevalence_target,
                       protocol$seed)),
-    fit, tables = list(engine_fits = .cast_fit_table(fit),
-      gam_concurvity = gam_terms))
+    fit, tables = list(engine_fits = .cast_fit_table(fit)))
 
   # ---- 4. Spatial cross-validation (training-fold screening) --------------
   if (verbose) cli::cli_h2("CV: spatial cross-validation with fold-local screening (k = {protocol$cv_k})")
@@ -293,7 +277,7 @@ cast_run <- function(species_data,
     preference_order = protocol$select_preference,
     roles = select_roles,
     var_id = select_var_id, category = select_category)
-  cv_inputs <- list(cv_plan$folds, response_data, split$train, protocol$select_method, select_args, protocol$models, protocol$cv_k,
+  cv_inputs <- list(cv_plan$folds, split$train, protocol$select_method, select_args, protocol$models, protocol$cv_k,
     protocol$n_repeat, protocol$block_method, protocol$block_size, protocol$coords_crs, protocol$buffer,
     protocol$buffer_unit, protocol$threshold_method, protocol$aoa,
     protocol$rf_ntree, protocol$rf_mtry, protocol$maxent_classes, protocol$maxent_regmult, protocol$gam_backend,
@@ -313,7 +297,7 @@ cast_run <- function(species_data,
     maxent_classes = protocol$maxent_classes,
     maxent_regmult = protocol$maxent_regmult,
     num_threads = protocol$num_threads, seed = protocol$seed, verbose = verbose,
-    clamp = protocol$clamp, response_data = response_data,
+    clamp = protocol$clamp,
     fold_ids = cv_plan$folds, cache_dir = if (!is.null(cache_dir)) file.path(cache_dir, "cv_folds"),
     resume = resume
   ))

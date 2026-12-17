@@ -19,8 +19,8 @@
 #' calibration. `clamp = TRUE` caps predictors to their training range.
 #' MESS, support and AOA remain distinct diagnostics.
 #'
-#' @param models Engines to fit: any of `"rf"`, `"maxent"`, `"gam"`.
-#'   Default `c("rf", "maxent", "gam")`.
+#' @param models Engines to fit: any of `"gam"`, `"maxent"`, `"glm"`, `"rf"`,
+#'   `"gbm"`. Default `c("gam", "maxent", "glm", "rf", "gbm")`.
 #' @param train_fraction Hold-out fraction rule: fraction of rows assigned
 #'   to the training split (spatial block split). Default `0.7`.
 #' @param select_method `"collinear"` (default, preference-ordered correlation +
@@ -75,7 +75,7 @@
 #' @seealso [cast_run()]
 #' @export
 cast_protocol <- function(
-  models = c("rf", "maxent", "gam"),
+  models = c("gam", "maxent", "glm", "rf", "gbm"),
   train_fraction = 0.7,
   select_method = c("collinear", "collinear_bic", "vif", "bic", "full"),
   select_vif_threshold = 5,

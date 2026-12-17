@@ -4,11 +4,11 @@
 #' @section Overview:
 #' \pkg{castSDM} is a general-purpose, taxon- and region-agnostic species
 #' distribution modeling toolkit pairing a leak-free spatial SDM backbone
-#' (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level smooth counterfactual climate
-#' attribution** (G-computation across `GAM + MaxEnt + GLM`) and **training-only
-#' smooth-peer consensus uncertainty zoning** (`0.70` resampling + `0.30` smooth
-#' peer voting) with negligible-change masking (`min_change = 0.01`) via
-#' [cast_explain()] and [cast_explain_raster()].
+#' (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level counterfactual
+#' climate attribution** (G-computation across a continuous smooth ensemble or
+#' individual engine), **spatial-block bootstrap confidence intervals**, and
+#' separate **cross-algorithm structural agreement** via [cast_explain()] and
+#' [cast_explain_raster()].
 #'
 #' @section Quick Start:
 #' ```
@@ -17,7 +17,7 @@
 #' fit <- cast_fit(train_df, screen = sel, models = c("gam", "maxent", "rf", "glm", "gbm"))
 #' ev  <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
 #'
-#' # Stage 3-4: Site-level climate attribution & consensus reliability maps
+#' # Stage 3-4: Unified suitability projection, attribution & uncertainty maps
 #' ex <- cast_explain(fit, newdata = cur_pts, future_data = fut_pts,
 #'                    data = train_df, mode = "both")
 #' r_ex <- cast_explain_raster(fit, current_raster, future_raster,

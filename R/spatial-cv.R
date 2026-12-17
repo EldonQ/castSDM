@@ -115,12 +115,6 @@
 #'   blocking; supplied assignments are returned unchanged.
 #' @param coords_crs Coordinate CRS, required for projected coordinates.
 #' @param gam_backend GAM fitting backend; see [cast_fit()].
-#' @param response_data Optional list with paired numeric `current` and `future`
-#'   tables at fixed external locations, every candidate predictor, unique
-#'   `drivers`, a `scenario` identifier and optional `support_probs`. Each spatial
-#'   training fit predicts these same locations before it is discarded. No
-#'   response labels are used. Saved contrasts allow descriptive explanation
-#'   sensitivity checks without additional fits. `NULL` skips these predictions.
 #' @param clamp Clamp each fold's test predictors to that fold's training
 #'   range for all engines. Default `FALSE`; [cast_run()] supplies its protocol.
 #'   AOA continues to use original predictors.
@@ -152,7 +146,7 @@ cast_cv <- function(data,
                     rf_mtry = NULL,
                     maxent_classes = NULL, maxent_regmult = NULL,
                     num_threads = 1L, fold_ids = NULL, clamp = FALSE, coords_crs = NULL,
-                    gam_backend = c("bam", "gam"), response_data = NULL,
+                    gam_backend = c("bam", "gam"),
                     cache_dir = NULL, resume = TRUE) {
   block_method <- match.arg(block_method)
   if (!is.logical(clamp) || length(clamp) != 1L || is.na(clamp))
@@ -215,7 +209,6 @@ cast_cv <- function(data,
   }
 
   candidates <- setdiff(names(data), c("lon", "lat", response))
-  response_data <- .cast_response_validation_data(response_data, candidates)
 
   plan <- .cast_cv_plan(data, k, block_method, block_size, coords_crs,
     buffer, buffer_unit, n_repeat, seed, response, fold_ids)
@@ -225,10 +218,8 @@ cast_cv <- function(data,
   if (!is.null(cache_dir)) {
     if (!is.character(cache_dir) || length(cache_dir) != 1L || is.na(cache_dir) || !nzchar(cache_dir))
       cli::cli_abort("cache_dir must be NULL or one directory path.")
-    # Inputs include every candidate, row, fold, model setting and external
-    # response contrast. A different species/data set cannot share these fits.
     key <- .cast_digest(list(data, screen, select_method, select_args, models,
-      plan, response_data, response, rf_ntree, rf_mtry, maxent_classes,
+      plan, response, rf_ntree, rf_mtry, maxent_classes,
       maxent_regmult, gam_backend, tune, tune_folds, prevalence_target,
       aoa, clamp, seed, .cast_run_stage_identity("04_cv", models)))
     checkpoint <- file.path(cache_dir, key)
@@ -359,11 +350,7 @@ cast_cv <- function(data,
       updates[[mdl]] <- list(idx = test_idx, pred = pred,
                             native = pair$native, offset = info$offset %||% 0)
     }
-    response_started <- proc.time()[["elapsed"]]
-    response_check <- if (!is.null(response_data))
-      .cast_response_validation_fold(fit, response_data, models, clamp) else NULL
-    response_elapsed_s <- proc.time()[["elapsed"]] - response_started
-    list(response_elapsed_s = response_elapsed_s, response_check = response_check, updates = updates, selected = fold_screen$selected, n_train = nrow(train),
+    list(updates = updates, selected = fold_screen$selected, n_train = nrow(train),
          selection_elapsed_s = selection_elapsed, engine_fits = .cast_fit_table(fit),
          screen = fold_screen, di = di_fold, di_train = di_fold_train,
          pred_ok = pred_ok,
@@ -402,7 +389,7 @@ cast_cv <- function(data,
       n_train = length(plan$train_indices[[rep_i]][[i]]),
       n_test = sum(folds == i), n_selected = length(value$selected),
       selection_elapsed_s = value$selection_elapsed_s %||% NA_real_,
-      response_elapsed_s = value$response_elapsed_s %||% 0, elapsed_s = elapsed,
+      elapsed_s = elapsed,
       execution_elapsed_s = elapsed, cache_hit = FALSE,
       warnings = paste(notes, collapse = "; "))
     # Persist each compact fold result before another fold starts. Errors and
@@ -459,7 +446,7 @@ cast_cv <- function(data,
         fold_threads <- max(1L, as.integer(num_threads %/% n_workers))
         if (verbose) cli::cli_inform(
           "Spatial CV parallel execution: {length(pending)} fold{?s} across {n_workers} worker{?s} ({fold_threads} thread{?s}/worker).")
-        cl <- .cast_start_compare_cluster(n_workers)
+        cl <- .cast_start_worker_cluster(n_workers)
         on.exit(parallel::stopCluster(cl), add = TRUE)
         state <- list(
           data = data, screen = screen, select_method = select_method,
@@ -468,7 +455,7 @@ cast_cv <- function(data,
           maxent_classes = maxent_classes, maxent_regmult = maxent_regmult,
           tune = tune, tune_folds = tune_folds,
           prevalence_target = prevalence_target, aoa = aoa, clamp = clamp,
-          seed = seed, response_data = response_data, checkpoint = checkpoint,
+          seed = seed, checkpoint = checkpoint,
           resume = resume, folds = folds, rep_i = rep_i,
           train_indices = plan$train_indices[[rep_i]],
           fold_threads = fold_threads
@@ -596,8 +583,7 @@ cast_cv <- function(data,
     }
     fold_df <- if (length(row_list)) do.call(rbind, row_list) else data.frame()
 
-    list(response_checks = lapply(results, `[[`, "response_check"),
-         timings = do.call(rbind, lapply(results, `[[`, "timing")),
+    list(timings = do.call(rbind, lapply(results, `[[`, "timing")),
          engine_fits = do.call(rbind, lapply(seq_along(results), function(i) {
            x <- results[[i]]$engine_fits
            if (!is.null(x)) cbind(fold = i, x)
@@ -719,10 +705,6 @@ cast_cv <- function(data,
                            obs = data[[response]], lon = data$lon, lat = data$lat),
     offsets = reps[[1]]$offsets
   )
-  if (!is.null(response_data)) result$response_validation <- list(
-    scenario = response_data$scenario, drivers = response_data$drivers,
-    support_probs = response_data$support_probs,
-    runs = do.call(c, lapply(reps, `[[`, "response_checks")))
   result$fold_design <- lapply(reps, `[[`, "fold_design")
   result$fold_balance <- plan$balance
   result$complete <- all(vapply(reps, function(rp)
@@ -1197,12 +1179,7 @@ make_spatial_folds <- function(lon, lat, k,
       updates[[mdl]] <- list(idx = test_idx, pred = pred,
                              native = pair$native, offset = info$offset %||% 0)
     }
-    response_started <- proc.time()[["elapsed"]]
-    response_check <- if (!is.null(s$response_data))
-      .cast_response_validation_fold(fit, s$response_data, s$models, s$clamp) else NULL
-    response_elapsed_s <- proc.time()[["elapsed"]] - response_started
-    list(response_elapsed_s = response_elapsed_s, response_check = response_check,
-         updates = updates, selected = fold_screen$selected, n_train = nrow(train),
+    list(updates = updates, selected = fold_screen$selected, n_train = nrow(train),
          selection_elapsed_s = selection_elapsed, engine_fits = .cast_fit_table(fit),
          screen = fold_screen, di = di_fold, di_train = di_fold_train,
          pred_ok = pred_ok,
@@ -1224,7 +1201,7 @@ make_spatial_folds <- function(lon, lat, k,
     n_train = length(s$train_indices[[fold_i]]), n_test = sum(folds == fold_i),
     n_selected = length(value$selected),
     selection_elapsed_s = value$selection_elapsed_s %||% NA_real_,
-    response_elapsed_s = value$response_elapsed_s %||% 0, elapsed_s = elapsed,
+    elapsed_s = elapsed,
     execution_elapsed_s = elapsed, cache_hit = FALSE,
     warnings = paste(notes, collapse = "; "))
   .cast_cache_write(value, path, fold_key)

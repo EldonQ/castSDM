@@ -1,4 +1,4 @@
-# Unified G-Computation Counterfactual Explanation & Spatial Direction Consistency
+# Unified G-Computation Counterfactual Explanation & Statistical Uncertainty
 
 #' Predict Both Probability and Link Scale for One Fitted Engine
 #'
@@ -222,83 +222,189 @@
   boot_list
 }
 
-#' Predict Counterfactual Shifts Once Across an Ensemble of Models and Vote on Sign
+#' Predict Counterfactual Shifts Across an Ensemble of Models
 #'
 #' @keywords internal
 #' @noRd
-.cast_vote_ensemble <- function(models,
-                                 base_preds,
-                                 X_cf,
-                                 coords,
-                                 primary_sign,
-                                 compute_means = FALSE) {
+.cast_collect_ensemble <- function(models,
+                                   base_preds,
+                                   X_cf,
+                                   coords,
+                                   primary_sign) {
   n_mod <- length(base_preds)
   n_obs <- nrow(X_cf)
   if (n_mod == 0L) {
-    return(list(consistency = rep(NA_real_, n_obs), mean_shifts = numeric(0)))
+    return(list(
+      delta_mat = matrix(NA_real_, nrow = n_obs, ncol = 0L),
+      sign_agreement = rep(NA_real_, n_obs)
+    ))
   }
 
+  delta_mat <- matrix(NA_real_, nrow = n_obs, ncol = n_mod)
   sign_mat <- matrix(FALSE, nrow = n_obs, ncol = n_mod)
-  mean_shifts <- if (compute_means) numeric(n_mod) else NULL
 
   for (i in seq_len(n_mod)) {
     cf_i <- .cast_predict_link_and_prob(models[[i]], X_cf, coords = coords)
+    delta_mat[, i] <- cf_i$prob - base_preds[[i]]$prob
     sign_mat[, i] <- sign(cf_i$link - base_preds[[i]]$link) == primary_sign
-    if (compute_means) {
-      mean_shifts[i] <- mean(cf_i$prob - base_preds[[i]]$prob, na.rm = TRUE)
+  }
+
+  list(
+    delta_mat = delta_mat,
+    sign_agreement = rowMeans(sign_mat, na.rm = TRUE)
+  )
+}
+
+#' Compute Row-Wise Empirical Quantiles, SD, and CI Direction
+#'
+#' @keywords internal
+#' @noRd
+.cast_bootstrap_ci <- function(delta_mat,
+                               conf_level = 0.95,
+                               ci_method = c("quantile", "normal")) {
+  ci_method <- match.arg(ci_method)
+  n_obs <- nrow(delta_mat)
+  n_b <- ncol(delta_mat)
+  if (n_b == 0L) {
+    return(list(
+      ci_lower = rep(NA_real_, n_obs),
+      ci_upper = rep(NA_real_, n_obs),
+      boot_se = rep(NA_real_, n_obs),
+      direction = rep("uncertain", n_obs),
+      direction_code = rep(0L, n_obs)
+    ))
+  }
+
+  alpha <- 1 - conf_level
+  probs <- c(alpha / 2, 1 - alpha / 2)
+  z_crit <- stats::qnorm(1 - alpha / 2)
+  ci_lower <- rep(NA_real_, n_obs)
+  ci_upper <- rep(NA_real_, n_obs)
+  boot_se <- rep(NA_real_, n_obs)
+
+  for (r in seq_len(n_obs)) {
+    v <- delta_mat[r, ]
+    v <- v[is.finite(v)]
+    if (length(v) >= 2L) {
+      se_r <- stats::sd(v)
+      boot_se[r] <- se_r
+      if (identical(ci_method, "quantile")) {
+        qs <- stats::quantile(v, probs = probs, na.rm = TRUE, names = FALSE)
+        ci_lower[r] <- qs[1L]
+        ci_upper[r] <- qs[2L]
+      } else {
+        m_r <- mean(v)
+        ci_lower[r] <- m_r - z_crit * se_r
+        ci_upper[r] <- m_r + z_crit * se_r
+      }
     }
   }
 
-  list(consistency = rowMeans(sign_mat), mean_shifts = mean_shifts)
-}
-
-#' Classify Sites into Direction-Reliability Tiers
-#'
-#' @keywords internal
-#' @noRd
-.cast_classify_reliability <- function(unified_cons,
-                                       delta_link,
-                                       threshold,
-                                       delta_p = NULL,
-                                       min_change = 0.01) {
-  is_neg <- if (is.finite(min_change) && min_change > 0 && !is.null(delta_p)) {
-    is.finite(delta_p) & abs(delta_p) < min_change
-  } else {
-    rep(FALSE, length(unified_cons))
-  }
-  is_rel <- !is_neg & is.finite(unified_cons) & unified_cons >= threshold
   code <- ifelse(
-    is_neg, 2,
-    ifelse(is_rel & delta_link > 0, 1,
-           ifelse(is_rel & delta_link < 0, -1, 0))
+    is.finite(ci_lower) & ci_lower > 0, 1L,
+    ifelse(is.finite(ci_upper) & ci_upper < 0, -1L, 0L)
   )
-  label <- ifelse(
-    code == 2, "negligible_change",
-    ifelse(code > 0, "reliable_increase",
-           ifelse(code < 0, "reliable_decrease", "uncertain"))
+  direction <- ifelse(
+    code > 0L, "increase",
+    ifelse(code < 0L, "decrease", "uncertain")
   )
-  list(label = label, code = code)
+  list(
+    ci_lower = ci_lower,
+    ci_upper = ci_upper,
+    boot_se = boot_se,
+    direction = direction,
+    direction_code = code
+  )
 }
 
-#' Shared Colorblind-Safe Palette for Trend-Confidence Maps and Plots
+#' Compute Row-Wise Cross-Model SD
 #'
 #' @keywords internal
 #' @noRd
-.cast_explain_palette <- function(uncertain_col = "#94A3B8") {
+.cast_row_sd <- function(mat) {
+  n_obs <- nrow(mat)
+  if (ncol(mat) < 2L) return(rep(NA_real_, n_obs))
+  out <- rep(NA_real_, n_obs)
+  for (r in seq_len(n_obs)) {
+    v <- mat[r, ]
+    v <- v[is.finite(v)]
+    if (length(v) >= 2L) out[r] <- stats::sd(v)
+  }
+  out
+}
+
+#' Shared Colorblind-Safe Palette for Statistical Direction Maps and Plots
+#'
+#' @keywords internal
+#' @noRd
+.cast_explain_palette <- function(conf_level = 0.95) {
+  pct <- round(conf_level * 100)
   list(
     colors = c(
-      reliable_increase = "#1B7837",
-      uncertain = uncertain_col,
-      reliable_decrease = "#762A83",
-      negligible_change = "#F1F5F9"
+      increase = "#1B7837",
+      uncertain = "#E5E7EB",
+      decrease = "#762A83"
     ),
     labels = c(
-      reliable_increase = "Confident gain",
-      uncertain = "Uncertain",
-      reliable_decrease = "Confident loss",
-      negligible_change = "No major change"
+      increase = sprintf("Increase (%d%% CI > 0)", pct),
+      uncertain = "Uncertain (CI spans 0)",
+      decrease = sprintf("Decrease (%d%% CI < 0)", pct)
     )
   )
+}
+
+#' Shared Map Surface Helper for Raster Explanations
+#'
+#' @keywords internal
+#' @noRd
+.cast_map_surface <- function(df,
+                              val_col,
+                              scale_fn,
+                              title,
+                              legend_name = NULL,
+                              cell_size = NULL,
+                              basemap = "none",
+                              raster = TRUE) {
+  p <- ggplot2::ggplot()
+  if (!identical(basemap, "none") && requireNamespace("sf", quietly = TRUE)) {
+    bm <- load_basemap(basemap)
+    if (!is.null(bm)) {
+      p <- p + ggplot2::geom_sf(data = bm, fill = "#F7F8F8", color = "#CBD5E1", linewidth = 0.25)
+    }
+  }
+  if (isTRUE(raster) && !is.null(cell_size) && length(cell_size) >= 2L) {
+    p <- p + ggplot2::geom_tile(
+      data = df,
+      ggplot2::aes(x = .data$lon, y = .data$lat, fill = .data[[val_col]]),
+      width = cell_size[1L], height = utils::tail(cell_size, 1L)
+    )
+  } else {
+    p <- p + ggplot2::geom_raster(
+      data = df,
+      ggplot2::aes(x = .data$lon, y = .data$lat, fill = .data[[val_col]])
+    )
+  }
+  p <- p + scale_fn("legend") +
+    ggplot2::labs(title = title, x = NULL, y = NULL) +
+    ggplot2::theme_void(
+      base_size = 10,
+      base_family = getOption("castSDM.font_family", "sans")
+    ) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold", hjust = 0.5, size = 10),
+      legend.position = "right"
+    )
+  if (!identical(basemap, "none")) {
+    p <- .add_china_dashline(p, basemap)
+    p <- .add_china_outline(p, basemap) + .coord_for_map(basemap, data = df)
+    p <- .add_china_south_sea_inset(
+      p, basemap, data = df, value_var = val_col, raster = raster,
+      cell_size = cell_size, scale = scale_fn("none")
+    )
+  } else {
+    p <- p + ggplot2::coord_equal()
+  }
+  p
 }
 
 #' Validate and Align Raster Inputs for Counterfactual Mapping
@@ -309,7 +415,6 @@
                                            future_raster,
                                            env_vars,
                                            vars,
-                                           env_change_var,
                                            mask) {
   if (is.character(current_raster)) current_raster <- terra::rast(current_raster)
   if (is.character(future_raster)) future_raster <- terra::rast(future_raster)
@@ -327,11 +432,6 @@
   miss_f <- setdiff(vars, names(future_raster))
   if (length(miss_f)) cli::cli_abort("{.arg future_raster} is missing: {.val {miss_f}}.")
 
-  env_change_var <- env_change_var %||% vars[1L]
-  if (!env_change_var %in% vars) {
-    cli::cli_abort("{.arg env_change_var} ({.val {env_change_var}}) must be in {.arg vars}.")
-  }
-
   r_c <- current_raster[[env_vars]]
   r_f <- future_raster[[vars]]
   if (!isTRUE(terra::compareGeom(r_c[[1L]], r_f[[1L]], stopOnError = FALSE))) {
@@ -344,7 +444,7 @@
     }
   }
 
-  list(r_c = r_c, r_f = r_f, vars = vars, env_change_var = env_change_var, mask = mask)
+  list(r_c = r_c, r_f = r_f, vars = vars, mask = mask)
 }
 
 #' Resolve Object, Training Data, Folds, Models, and Bootstrapped Refits
@@ -354,13 +454,15 @@
 .cast_prepare_explain <- function(object,
                                   data = NULL,
                                   model = "smooth",
-                                  peer_models = c("maxent", "glm"),
-                                  peer_weight = 0.30,
-                                  n_boot = 20L,
+                                  peer_models = NULL,
+                                  n_boot = 50L,
                                   folds = NULL,
+                                  conf_level = 0.95,
+                                  ci_method = c("quantile", "normal"),
                                   subsample_frac = 0.80,
                                   seed = 42L,
                                   verbose = TRUE) {
+  ci_method <- match.arg(ci_method)
   if (inherits(object, "cast_result")) {
     fit <- object$fit_full %||% object$fit
     data <- data %||% object$data
@@ -374,23 +476,29 @@
   if (is.null(fit) || !inherits(fit, "cast_fit")) {
     cli::cli_abort("No valid {.cls cast_fit} found in {.arg object}.")
   }
-  if (!is.numeric(peer_weight) || length(peer_weight) != 1L ||
-      !is.finite(peer_weight) || peer_weight < 0 || peer_weight > 1) {
-    cli::cli_abort("{.arg peer_weight} must be a numeric scalar in [0, 1].")
+  if (!is.numeric(conf_level) || length(conf_level) != 1L ||
+      !is.finite(conf_level) || conf_level <= 0 || conf_level >= 1) {
+    cli::cli_abort("{.arg conf_level} must be a numeric scalar strictly between 0 and 1.")
   }
+
   model <- tolower(as.character(model)[1L])
-  raw_peers <- unique(tolower(as.character(peer_models)))
-  peer_models <- if (identical(model, "smooth")) {
-    if (length(raw_peers)) unique(c("gam", raw_peers)) else character()
+  peer_models <- if (is.null(peer_models)) {
+    fitted_nms <- setdiff(tolower(names(fit$models)), "smooth")
+    if (length(fitted_nms)) fitted_nms else c("gam", "maxent", "glm")
   } else {
-    setdiff(raw_peers, model)
+    raw_peers <- unique(tolower(as.character(peer_models)))
+    if (identical(model, "smooth")) {
+      if (length(raw_peers)) unique(c("gam", raw_peers)) else character()
+    } else {
+      setdiff(raw_peers, model)
+    }
   }
   env_vars <- fit$env_vars
   response <- "presence"
 
   if (is.null(data) || !is.data.frame(data)) {
     cli::cli_abort(
-      "Training {.arg data} is required for repeated-refit and cross-engine reliability checks."
+      "Training {.arg data} is required for repeated-refit and cross-engine uncertainty checks."
     )
   }
   miss_d <- setdiff(c(response, env_vars), names(data))
@@ -441,7 +549,7 @@
   if (isTRUE(verbose)) {
     peer_txt <- if (length(peer_list)) paste(names(peer_list), collapse = ", ") else "none"
     cli::cli_inform(
-      "Explanation ensemble ready: primary={.val {model}}, refits={length(boot_list)}/{n_boot}, peers={length(peer_list)} ({peer_txt}), peer_weight={round(peer_weight, 2)}."
+      "Explanation ready: primary={.val {model}}, refits={length(boot_list)}/{n_boot}, peers={length(peer_list)} ({peer_txt}), conf_level={round(conf_level, 2)}."
     )
   }
 
@@ -452,12 +560,13 @@
     primary_info = primary_info,
     boot_list = boot_list,
     peer_list = peer_list,
-    peer_weight = as.numeric(peer_weight),
+    conf_level = as.numeric(conf_level),
+    ci_method = ci_method,
     n_boot = n_boot
   )
 }
 
-#' Compute Counterfactual G-Computation Contrasts and Reliability Scores on a Frame
+#' Compute Counterfactual G-Computation Contrasts and Uncertainty on a Frame
 #'
 #' @keywords internal
 #' @noRd
@@ -465,8 +574,6 @@
                                        base_df,
                                        fut_df,
                                        q_vars,
-                                       threshold = 0.80,
-                                       min_change = 0.01,
                                        base_cache = NULL) {
   env_vars <- ens$env_vars
   X_base <- as.data.frame(base_df[, env_vars, drop = FALSE], check.names = FALSE)
@@ -496,54 +603,41 @@
   delta_link <- c_prim$link - b_prim$link
   s_prim <- sign(delta_link)
 
-  boot_vote <- .cast_vote_ensemble(ens$boot_list, b_boot, X_cf, coords, s_prim, compute_means = TRUE)
-  resample_cons <- boot_vote$consistency
-  scen_mean_cons <- if (length(boot_vote$mean_shifts)) {
-    mean(sign(boot_vote$mean_shifts) == sign(mean(delta_p, na.rm = TRUE)), na.rm = TRUE)
-  } else {
-    NA_real_
-  }
-
-  peer_vote <- .cast_vote_ensemble(ens$peer_list, b_peer, X_cf, coords, s_prim, compute_means = FALSE)
-  engine_cons <- peer_vote$consistency
-
-  pw <- ens$peer_weight %||% 0.30
-  unified_cons <- if (length(b_boot) > 0L && length(b_peer) > 0L) {
-    (1 - pw) * resample_cons + pw * engine_cons
-  } else if (length(b_boot) > 0L) {
-    resample_cons
-  } else {
-    engine_cons
-  }
-
-  rel <- .cast_classify_reliability(
-    unified_cons, delta_link, threshold,
-    delta_p = delta_p, min_change = min_change
+  boot_res <- .cast_collect_ensemble(ens$boot_list, b_boot, X_cf, coords, s_prim)
+  ci_res <- .cast_bootstrap_ci(
+    boot_res$delta_mat,
+    conf_level = ens$conf_level,
+    ci_method = ens$ci_method %||% "quantile"
   )
 
+  peer_res <- .cast_collect_ensemble(ens$peer_list, b_peer, X_cf, coords, s_prim)
+  model_sd <- .cast_row_sd(peer_res$delta_mat)
+
   list(
+    p_current = b_prim$prob,
+    p_future = c_prim$prob,
     delta_p = delta_p,
     delta_link = delta_link,
-    p0 = b_prim$prob,
-    p1 = c_prim$prob,
-    resample_consistency = resample_cons,
-    engine_consistency = engine_cons,
-    unified_consistency = unified_cons,
-    reliability_class = rel$label,
-    reliability_code = rel$code,
-    scenario_mean_consistency = scen_mean_cons,
+    ci_lower = ci_res$ci_lower,
+    ci_upper = ci_res$ci_upper,
+    boot_se = ci_res$boot_se,
+    boot_sign_agreement = boot_res$sign_agreement,
+    boot_direction = ci_res$direction,
+    boot_direction_code = ci_res$direction_code,
+    model_sd = model_sd,
+    model_sign_agreement = peer_res$sign_agreement,
     base_cache = list(prim = b_prim, boot = b_boot, peer = b_peer)
   )
 }
 
-#' Site-Level Counterfactual Climate Attribution and Model-Consensus Reliability
+#' Site-Level Counterfactual Climate Attribution and Statistical Uncertainty
 #'
 #' Quantifies site-specific suitability responses to counterfactual
 #' environmental changes using G-computation (replacing only the target
 #' predictor(s) at each site while holding remaining site conditions fixed),
-#' and scores spatial prediction reliability via model-consensus direction
-#' agreement across spatial-block-stratified repeated refits and peer SDM
-#' engines.
+#' paired with spatial-block bootstrap confidence intervals (`ci_lower`,
+#' `ci_upper`, `boot_se`, `boot_direction`) and separate cross-algorithm
+#' structural uncertainty (`model_sd`, `model_sign_agreement`).
 #'
 #' @param object A `cast_result` (from [cast_run()]) or `cast_fit` (from [cast_fit()]).
 #' @param newdata A `data.frame` of baseline site conditions containing all
@@ -558,40 +652,37 @@
 #'   `"smooth"` (default equal-weight continuous smooth ensemble across `"gam"`,
 #'   `"maxent"`, and `"glm"`), or a single fitted engine (`"gam"`, `"maxent"`,
 #'   `"rf"`, `"glm"`, `"gbm"`).
-#' @param peer_models Character vector of continuous peer engines used for
-#'   cross-engine direction consistency. Default `c("maxent", "glm")`. When
-#'   `model = "smooth"`, constituent smooth engines (`"gam"`, `"maxent"`,
-#'   `"glm"`) vote together against the ensemble shift.
-#' @param peer_weight Numeric in `[0, 1]`. Weight assigned to cross-engine peer
-#'   agreement relative to spatial-block resampling agreement (`1 - peer_weight`).
-#'   Default `0.30`.
+#' @param peer_models Character vector of comparison SDM engines used to quantify
+#'   cross-algorithm structural uncertainty (`model_sd` and
+#'   `model_sign_agreement`). Default `NULL` automatically uses all fitted
+#'   models present in `object` (pass `character()` to skip peer models).
 #' @param mode One of `"joint"` (intervene on all `vars` simultaneously),
 #'   `"single"` (each predictor separately), or `"both"` (each predictor plus
 #'   joint when `length(vars) > 1`). Default `"joint"`.
-#' @param n_boot Integer. Number of spatial-block-stratified repeated refits.
-#'   Default `20L`.
+#' @param n_boot Integer. Number of spatial-block-stratified bootstrap refits.
+#'   Default `50L`.
 #' @param folds Optional integer vector of spatial block labels for `data`.
 #'   Automatically reused from `object$cv$folds` when available.
-#' @param threshold Numeric in `(0, 1]`. Direction-consistency threshold used to
-#'   classify substantive shifts as `"reliable_increase"` or `"reliable_decrease"`
-#'   versus `"uncertain"`. Default `0.80`.
-#' @param min_change Numeric >= 0. Minimum absolute probability change
-#'   `|delta_p|` required to assign a directional confidence class; smaller
-#'   shifts are labelled `"negligible_change"` (`code = 2`, displayed as
-#'   `"No major change"`) to avoid highlighting trivial background noise. Set to
-#'   `0` to classify all cells regardless of shift magnitude. Default `0.01`.
+#' @param conf_level Numeric in `(0, 1)`. Confidence level for spatial-block
+#'   bootstrap intervals (`ci_lower`, `ci_upper`) and directional inference
+#'   (`boot_direction`). Default `0.95`.
+#' @param ci_method Character. Confidence interval method: `"quantile"`
+#'   (default empirical bootstrap percentiles) or `"normal"` (normal
+#'   approximation using bootstrap mean and SE).
 #' @param subsample_frac Numeric fraction drawn per spatial-block-stratified
 #'   refit. Default `0.80`.
 #' @param seed Integer RNG seed for deterministic resampling. Default `42L`.
 #' @param verbose Logical. Print progress summary. Default `TRUE`.
 #'
 #' @return A `cast_explanation` object containing:
-#'   - `sites`: data.frame of site-level counterfactual shifts (`delta_p`,
-#'     `delta_link`), `resample_consistency`, `engine_consistency`,
-#'     `unified_consistency`, and `reliability_class`.
-#'   - `summary`: data.frame summarizing mean response, directional confidence
-#'     shares (`reliable_increase_share`, `reliable_decrease_share`,
-#'     `uncertain_share`, `negligible_share`), and overall grade per term.
+#'   - `sites`: data.frame of site-level baseline/future suitability
+#'     (`p_current`, `p_future`), counterfactual shifts (`delta_p`, `delta_link`),
+#'     bootstrap confidence intervals (`ci_lower`, `ci_upper`, `boot_se`,
+#'     `boot_sign_agreement`, `boot_direction`), and cross-algorithm structural
+#'     uncertainty (`model_sd`, `model_sign_agreement`).
+#'   - `summary`: data.frame summarizing mean shifts, bootstrap CI direction
+#'     shares (`sig_increase_share`, `sig_decrease_share`, `uncertain_share`),
+#'     and mean cross-algorithm uncertainty per term.
 #'
 #' @references
 #' Arel-Bundock, V., Greifer, N., & Heiss, A. (2024). How to interpret
@@ -609,17 +700,17 @@ cast_explain <- function(object,
                          vars = NULL,
                          data = NULL,
                          model = "smooth",
-                         peer_models = c("maxent", "glm"),
-                         peer_weight = 0.30,
+                         peer_models = NULL,
                          mode = c("joint", "single", "both"),
-                         n_boot = 20L,
+                         n_boot = 50L,
                          folds = NULL,
-                         threshold = 0.80,
-                         min_change = 0.01,
+                         conf_level = 0.95,
+                         ci_method = c("quantile", "normal"),
                          subsample_frac = 0.80,
                          seed = 42L,
                          verbose = TRUE) {
   mode <- match.arg(mode)
+  ci_method <- match.arg(ci_method)
   if (!is.data.frame(newdata) || !is.data.frame(future_data) ||
       nrow(newdata) != nrow(future_data)) {
     cli::cli_abort("{.arg newdata} and {.arg future_data} must be data.frames with matching row counts.")
@@ -627,8 +718,8 @@ cast_explain <- function(object,
 
   ens <- .cast_prepare_explain(
     object = object, data = data, model = model, peer_models = peer_models,
-    peer_weight = peer_weight, n_boot = n_boot, folds = folds,
-    subsample_frac = subsample_frac, seed = seed, verbose = verbose
+    n_boot = n_boot, folds = folds, conf_level = conf_level,
+    ci_method = ci_method, subsample_frac = subsample_frac, seed = seed, verbose = verbose
   )
 
   vars <- if (is.null(vars)) intersect(ens$env_vars, names(future_data)) else as.character(vars)
@@ -659,26 +750,28 @@ cast_explain <- function(object,
     qv <- questions[[q_nm]]
     sc <- .cast_score_counterfactual(
       ens, base_df = newdata, fut_df = future_data,
-      q_vars = qv, threshold = threshold, min_change = min_change,
-      base_cache = base_cache
+      q_vars = qv, base_cache = base_cache
     )
     base_cache <- sc$base_cache
     env_var <- qv[1L]
     env_change <- as.numeric(future_data[[env_var]]) - as.numeric(newdata[[env_var]])
 
     df_q <- data.frame(
-      site = seq_len(nrow(newdata)),
+      site_id = seq_len(nrow(newdata)),
       term = q_nm,
       env_change_var = env_var,
       env_change = env_change,
-      suitability_base = sc$p0,
-      suitability_cf = sc$p1,
+      p_current = sc$p_current,
+      p_future = sc$p_future,
       delta_p = sc$delta_p,
       delta_link = sc$delta_link,
-      resample_consistency = sc$resample_consistency,
-      engine_consistency = sc$engine_consistency,
-      unified_consistency = sc$unified_consistency,
-      reliability_class = sc$reliability_class,
+      ci_lower = sc$ci_lower,
+      ci_upper = sc$ci_upper,
+      boot_se = sc$boot_se,
+      boot_sign_agreement = sc$boot_sign_agreement,
+      boot_direction = sc$boot_direction,
+      model_sd = sc$model_sd,
+      model_sign_agreement = sc$model_sign_agreement,
       stringsAsFactors = FALSE
     )
     if (has_coords) {
@@ -687,31 +780,21 @@ cast_explain <- function(object,
     }
     site_frames[[q_nm]] <- df_q
 
-    active_idx <- sc$reliability_class != "negligible_change"
-    m_u <- if (any(active_idx)) {
-      mean(sc$unified_consistency[active_idx], na.rm = TRUE)
-    } else {
-      mean(sc$unified_consistency, na.rm = TRUE)
-    }
-    grade <- if (!is.finite(m_u)) NA_character_ else if (m_u >= 0.85) "high" else if (m_u >= 0.70) "moderate" else "low"
     sum_rows[[q_nm]] <- data.frame(
       term = q_nm,
       n_vars = length(qv),
       n_sites = nrow(newdata),
       n_boot_ok = length(ens$boot_list),
       n_peer_ok = length(ens$peer_list),
-      mean_shift = mean(sc$delta_p, na.rm = TRUE),
-      median_shift = stats::median(sc$delta_p, na.rm = TRUE),
-      mean_resample_consistency = mean(sc$resample_consistency, na.rm = TRUE),
-      mean_engine_consistency = mean(sc$engine_consistency, na.rm = TRUE),
-      mean_unified_consistency = m_u,
-      scenario_mean_consistency = sc$scenario_mean_consistency,
-      reliable_share = mean(sc$reliability_class %in% c("reliable_increase", "reliable_decrease"), na.rm = TRUE),
-      reliable_increase_share = mean(sc$reliability_class == "reliable_increase", na.rm = TRUE),
-      reliable_decrease_share = mean(sc$reliability_class == "reliable_decrease", na.rm = TRUE),
-      uncertain_share = mean(sc$reliability_class == "uncertain", na.rm = TRUE),
-      negligible_share = mean(sc$reliability_class == "negligible_change", na.rm = TRUE),
-      reliability_grade = grade,
+      mean_delta_p = mean(sc$delta_p, na.rm = TRUE),
+      mean_abs_delta_p = mean(abs(sc$delta_p), na.rm = TRUE),
+      mean_boot_se = mean(sc$boot_se, na.rm = TRUE),
+      mean_boot_sign_agreement = mean(sc$boot_sign_agreement, na.rm = TRUE),
+      sig_increase_share = mean(sc$boot_direction == "increase", na.rm = TRUE),
+      sig_decrease_share = mean(sc$boot_direction == "decrease", na.rm = TRUE),
+      uncertain_share = mean(sc$boot_direction == "uncertain", na.rm = TRUE),
+      mean_model_sd = mean(sc$model_sd, na.rm = TRUE),
+      mean_model_sign_agreement = mean(sc$model_sign_agreement, na.rm = TRUE),
       stringsAsFactors = FALSE
     )
   }
@@ -722,10 +805,9 @@ cast_explain <- function(object,
       summary = do.call(rbind, unname(sum_rows)),
       model = ens$primary_model,
       peer_models = names(ens$peer_list),
-      peer_weight = ens$peer_weight,
       vars = vars,
-      threshold = threshold,
-      min_change = min_change,
+      conf_level = ens$conf_level,
+      ci_method = ens$ci_method,
       n_boot = ens$n_boot,
       n_boot_ok = length(ens$boot_list)
     ),
@@ -733,12 +815,14 @@ cast_explain <- function(object,
   )
 }
 
-#' Stream Site-Level Climate Attribution and Consensus Reliability Maps
+#' Stream Site-Level Climate Attribution and Statistical Uncertainty Maps
 #'
 #' Evaluates [cast_explain()] block-by-block across aligned `terra::SpatRaster`
-#' stacks of baseline and counterfactual/future conditions, returning a 5-layer
-#' raster product (`env_change`, `suitability_change`, `resample_consistency`,
-#' `unified_consistency`, and `reliability_class`).
+#' stacks of baseline and future conditions using the exact same fitted primary
+#' model for suitability predictions and uncertainty diagnostics. Returns an
+#' 8-layer `SpatRaster`: `suitability_current`, `suitability_future`,
+#' `suitability_change`, `boot_se`, `boot_direction`, `boot_sign_agreement`,
+#' `model_sd`, and `model_sign_agreement`.
 #'
 #' @inheritParams cast_explain
 #' @param current_raster `terra::SpatRaster` (or file path) containing all
@@ -746,9 +830,9 @@ cast_explain <- function(object,
 #' @param future_raster `terra::SpatRaster` (or file path) matching the
 #'   geometry of `current_raster` and supplying future/counterfactual values
 #'   for `vars`.
-#' @param env_change_var Character. Predictor name whose raw difference
-#'   (`future - current`) is recorded in layer `env_change`. Defaults to
-#'   `vars[1L]`.
+#' @param suitability_threshold Optional numeric suitability threshold in
+#'   `[0, 1]` (for example from [cast_evaluate()]) to compute consistent
+#'   binary habitat `gain_share`, `stable_share`, and `loss_share` in `summary`.
 #' @param mask Optional `terra::SpatRaster` study-area mask (`1` = inside,
 #'   `0`/`NA` = outside).
 #' @param filename Optional output GeoTIFF path. When `NULL`, layers are
@@ -757,9 +841,9 @@ cast_explain <- function(object,
 #'   `200000L`.
 #' @param overwrite Logical. Overwrite existing file. Default `TRUE`.
 #'
-#' @return A `cast_explanation_raster` object containing `raster` (5-layer
-#'   `terra::SpatRaster`), `summary`, `vars`, `env_change_var`, `threshold`,
-#'   `model`, and `peer_models`.
+#' @return A `cast_explanation_raster` object containing `raster` (8-layer
+#'   `terra::SpatRaster`), `summary`, `vars`, `conf_level`,
+#'   `suitability_threshold`, `model`, and `peer_models`.
 #' @seealso [cast_explain()], [plot.cast_explanation_raster()], [cast_run()]
 #' @export
 cast_explain_raster <- function(object,
@@ -768,14 +852,13 @@ cast_explain_raster <- function(object,
                                 vars = NULL,
                                 data = NULL,
                                 model = "smooth",
-                                peer_models = c("maxent", "glm"),
-                                peer_weight = 0.30,
-                                n_boot = 20L,
+                                peer_models = NULL,
+                                n_boot = 50L,
                                 folds = NULL,
-                                threshold = 0.80,
-                                min_change = 0.01,
+                                conf_level = 0.95,
+                                ci_method = c("quantile", "normal"),
                                 subsample_frac = 0.80,
-                                env_change_var = NULL,
+                                suitability_threshold = NULL,
                                 mask = NULL,
                                 filename = NULL,
                                 block_size = 200000L,
@@ -783,24 +866,33 @@ cast_explain_raster <- function(object,
                                 seed = 42L,
                                 verbose = TRUE) {
   check_suggested("terra", "for raster counterfactual mapping in cast_explain_raster()")
+  ci_method <- match.arg(ci_method)
+  if (!is.null(suitability_threshold)) {
+    if (!is.numeric(suitability_threshold) || length(suitability_threshold) != 1L ||
+        !is.finite(suitability_threshold) || suitability_threshold < 0 || suitability_threshold > 1) {
+      cli::cli_abort("{.arg suitability_threshold} must be NULL or a numeric scalar in [0, 1].")
+    }
+  }
+
   ens <- .cast_prepare_explain(
     object = object, data = data, model = model, peer_models = peer_models,
-    peer_weight = peer_weight, n_boot = n_boot, folds = folds,
-    subsample_frac = subsample_frac, seed = seed, verbose = verbose
+    n_boot = n_boot, folds = folds, conf_level = conf_level,
+    ci_method = ci_method, subsample_frac = subsample_frac, seed = seed, verbose = verbose
   )
   rv <- .cast_validate_explain_rasters(
     current_raster = current_raster, future_raster = future_raster,
-    env_vars = ens$env_vars, vars = vars, env_change_var = env_change_var,
-    mask = mask
+    env_vars = ens$env_vars, vars = vars, mask = mask
   )
   r_c <- rv$r_c
   r_f <- rv$r_f
   vars <- rv$vars
-  env_change_var <- rv$env_change_var
   mask <- rv$mask
 
-  layers <- c("env_change", "suitability_change", "resample_consistency",
-              "unified_consistency", "reliability_class")
+  layers <- c(
+    "suitability_current", "suitability_future", "suitability_change",
+    "boot_se", "boot_direction", "boot_sign_agreement",
+    "model_sd", "model_sign_agreement"
+  )
   if (is.null(filename)) filename <- tempfile("cast_explain_", fileext = ".tif")
   writer <- .cast_raster_writer(r_c[[1L]], filename, layers, datatype = "FLT4S", overwrite = overwrite)
 
@@ -810,14 +902,24 @@ cast_explain_raster <- function(object,
   starts <- seq.int(1L, nr, by = rows_per_block)
 
   n_valid <- 0
-  sum_env <- 0
-  sum_suit <- 0
-  sum_res_cons <- 0
-  sum_uni_cons <- 0
+  sum_p0 <- 0
+  sum_p1 <- 0
+  sum_dp <- 0
+  sum_abs_dp <- 0
+  sum_bse <- 0
+  n_bse <- 0
+  sum_bagr <- 0
+  n_bagr <- 0
+  sum_msd <- 0
+  n_msd <- 0
+  sum_magr <- 0
+  n_magr <- 0
   n_inc <- 0
   n_dec <- 0
   n_unc <- 0
-  n_neg <- 0
+  n_gain <- 0
+  n_stable <- 0
+  n_loss <- 0
 
   t0 <- proc.time()[["elapsed"]]
   tryCatch({
@@ -837,28 +939,50 @@ cast_explain_raster <- function(object,
       if (any(ok)) {
         sub_c <- df_c[ok, , drop = FALSE]
         sub_f <- df_f[ok, , drop = FALSE]
-        sc <- .cast_score_counterfactual(
-          ens, base_df = sub_c, fut_df = sub_f,
-          q_vars = vars, threshold = threshold, min_change = min_change
-        )
-        d_env <- as.numeric(sub_f[[env_change_var]]) - as.numeric(sub_c[[env_change_var]])
-        cls_num <- sc$reliability_code
+        sc <- .cast_score_counterfactual(ens, base_df = sub_c, fut_df = sub_f, q_vars = vars)
 
-        out_mat[ok, 1L] <- d_env
-        out_mat[ok, 2L] <- sc$delta_p
-        out_mat[ok, 3L] <- sc$resample_consistency
-        out_mat[ok, 4L] <- sc$unified_consistency
-        out_mat[ok, 5L] <- cls_num
+        out_mat[ok, 1L] <- sc$p_current
+        out_mat[ok, 2L] <- sc$p_future
+        out_mat[ok, 3L] <- sc$delta_p
+        out_mat[ok, 4L] <- sc$boot_se
+        out_mat[ok, 5L] <- sc$boot_direction_code
+        out_mat[ok, 6L] <- sc$boot_sign_agreement
+        out_mat[ok, 7L] <- sc$model_sd
+        out_mat[ok, 8L] <- sc$model_sign_agreement
 
         n_valid <- n_valid + sum(ok)
-        sum_env <- sum_env + sum(d_env)
-        sum_suit <- sum_suit + sum(sc$delta_p)
-        sum_res_cons <- sum_res_cons + sum(sc$resample_consistency, na.rm = TRUE)
-        sum_uni_cons <- sum_uni_cons + sum(sc$unified_consistency, na.rm = TRUE)
-        n_inc <- n_inc + sum(cls_num == 1)
-        n_dec <- n_dec + sum(cls_num == -1)
-        n_unc <- n_unc + sum(cls_num == 0)
-        n_neg <- n_neg + sum(cls_num == 2)
+        sum_p0 <- sum_p0 + sum(sc$p_current, na.rm = TRUE)
+        sum_p1 <- sum_p1 + sum(sc$p_future, na.rm = TRUE)
+        sum_dp <- sum_dp + sum(sc$delta_p, na.rm = TRUE)
+        sum_abs_dp <- sum_abs_dp + sum(abs(sc$delta_p), na.rm = TRUE)
+
+        fin_bse <- is.finite(sc$boot_se)
+        sum_bse <- sum_bse + sum(sc$boot_se[fin_bse])
+        n_bse <- n_bse + sum(fin_bse)
+
+        fin_bagr <- is.finite(sc$boot_sign_agreement)
+        sum_bagr <- sum_bagr + sum(sc$boot_sign_agreement[fin_bagr])
+        n_bagr <- n_bagr + sum(fin_bagr)
+
+        fin_msd <- is.finite(sc$model_sd)
+        sum_msd <- sum_msd + sum(sc$model_sd[fin_msd])
+        n_msd <- n_msd + sum(fin_msd)
+
+        fin_magr <- is.finite(sc$model_sign_agreement)
+        sum_magr <- sum_magr + sum(sc$model_sign_agreement[fin_magr])
+        n_magr <- n_magr + sum(fin_magr)
+
+        n_inc <- n_inc + sum(sc$boot_direction_code == 1L)
+        n_dec <- n_dec + sum(sc$boot_direction_code == -1L)
+        n_unc <- n_unc + sum(sc$boot_direction_code == 0L)
+
+        if (!is.null(suitability_threshold)) {
+          c_bin <- sc$p_current >= suitability_threshold
+          f_bin <- sc$p_future >= suitability_threshold
+          n_gain <- n_gain + sum(!c_bin & f_bin)
+          n_stable <- n_stable + sum(c_bin & f_bin)
+          n_loss <- n_loss + sum(c_bin & !f_bin)
+        }
       }
       .cast_writer_block(writer, out_mat, first, count)
     }
@@ -875,20 +999,28 @@ cast_explain_raster <- function(object,
     n_boot_ok = length(ens$boot_list),
     n_peer_ok = length(ens$peer_list),
     elapsed_s = elapsed_s,
-    mean_env_change = if (n_valid > 0) sum_env / n_valid else NA_real_,
-    mean_suitability_change = if (n_valid > 0) sum_suit / n_valid else NA_real_,
-    mean_resample_consistency = if (n_valid > 0) sum_res_cons / n_valid else NA_real_,
-    mean_unified_consistency = if (n_valid > 0) sum_uni_cons / n_valid else NA_real_,
-    reliable_share = if (n_valid > 0) (n_inc + n_dec) / n_valid else NA_real_,
-    reliable_increase_share = if (n_valid > 0) n_inc / n_valid else NA_real_,
-    reliable_decrease_share = if (n_valid > 0) n_dec / n_valid else NA_real_,
+    mean_p_current = if (n_valid > 0) sum_p0 / n_valid else NA_real_,
+    mean_p_future = if (n_valid > 0) sum_p1 / n_valid else NA_real_,
+    mean_delta_p = if (n_valid > 0) sum_dp / n_valid else NA_real_,
+    mean_abs_delta_p = if (n_valid > 0) sum_abs_dp / n_valid else NA_real_,
+    mean_boot_se = if (n_bse > 0) sum_bse / n_bse else NA_real_,
+    mean_boot_sign_agreement = if (n_bagr > 0) sum_bagr / n_bagr else NA_real_,
+    sig_increase_share = if (n_valid > 0) n_inc / n_valid else NA_real_,
+    sig_decrease_share = if (n_valid > 0) n_dec / n_valid else NA_real_,
     uncertain_share = if (n_valid > 0) n_unc / n_valid else NA_real_,
-    negligible_share = if (n_valid > 0) n_neg / n_valid else NA_real_,
+    mean_model_sd = if (n_msd > 0) sum_msd / n_msd else NA_real_,
+    mean_model_sign_agreement = if (n_magr > 0) sum_magr / n_magr else NA_real_,
     stringsAsFactors = FALSE
   )
+  if (!is.null(suitability_threshold)) {
+    summ$suitability_threshold <- suitability_threshold
+    summ$gain_share <- if (n_valid > 0) n_gain / n_valid else NA_real_
+    summ$stable_share <- if (n_valid > 0) n_stable / n_valid else NA_real_
+    summ$loss_share <- if (n_valid > 0) n_loss / n_valid else NA_real_
+  }
   if (isTRUE(verbose)) {
     cli::cli_inform(
-      "Explanation raster written ({n_valid} valid cells in {round(elapsed_s, 1)} s; confident shift share = {round(summ$reliable_share * 100, 1)}%): {.path {filename}}"
+      "Explanation raster written ({n_valid} valid cells in {round(elapsed_s, 1)} s; sig +/- share = {round((summ$sig_increase_share + summ$sig_decrease_share) * 100, 1)}%): {.path {filename}}"
     )
   }
 
@@ -897,12 +1029,10 @@ cast_explain_raster <- function(object,
       raster = out_r,
       summary = summ,
       vars = vars,
-      env_change_var = env_change_var,
-      threshold = threshold,
-      min_change = min_change,
+      conf_level = ens$conf_level,
+      suitability_threshold = suitability_threshold,
       model = ens$primary_model,
-      peer_models = names(ens$peer_list),
-      peer_weight = ens$peer_weight
+      peer_models = names(ens$peer_list)
     ),
     class = "cast_explanation_raster"
   )
@@ -914,9 +1044,10 @@ cast_explain_raster <- function(object,
 #' @export
 print.cast_explanation <- function(x, ...) {
   cat("<cast_explanation>\n")
-  cat(sprintf("Primary engine: %s | Refits: %d/%d | Peer engines: %s\n",
+  cat(sprintf("Primary engine: %s | Refits: %d/%d | Peer engines: %s | CI: %.0f%%\n",
               x$model, x$n_boot_ok, x$n_boot,
-              if (length(x$peer_models)) paste(x$peer_models, collapse = ", ") else "none"))
+              if (length(x$peer_models)) paste(x$peer_models, collapse = ", ") else "none",
+              x$conf_level * 100))
   print(x$summary, digits = 3, row.names = FALSE)
   invisible(x)
 }
@@ -935,17 +1066,19 @@ summary.cast_explanation <- function(object, ...) {
 #' @export
 print.cast_explanation_raster <- function(x, ...) {
   cat("<cast_explanation_raster>\n")
-  cat(sprintf("Primary engine: %s | Environmental change var: %s | Threshold: %.2f\n",
-              x$model, x$env_change_var, x$threshold))
+  cat(sprintf("Primary engine: %s | Layers: %d | Peer engines: %s | CI: %.0f%%\n",
+              x$model, terra::nlyr(x$raster),
+              if (length(x$peer_models)) paste(x$peer_models, collapse = ", ") else "none",
+              x$conf_level * 100))
   print(x$summary, digits = 3, row.names = FALSE)
   invisible(x)
 }
 
-#' Plot Counterfactual Explanation Summary and Site Reliability
+#' Plot Counterfactual Explanation Summary and Uncertainty Breakdown
 #'
 #' @param x A `cast_explanation` object from [cast_explain()].
-#' @param type One of `"distribution"` (suitability shift vs consistency) or
-#'   `"summary"` (per-term reliable vs uncertain breakdown).
+#' @param type One of `"distribution"` (suitability shift vs bootstrap SE) or
+#'   `"summary"` (per-term bootstrap CI direction breakdown).
 #' @param ... Unused additional arguments.
 #' @return A `ggplot2` object.
 #' @export
@@ -953,23 +1086,22 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
   check_suggested("ggplot2", "for plotting cast_explanation objects")
   type <- match.arg(type)
   df <- x$sites
-  pal <- .cast_explain_palette("#94A3B8")
+  pal <- .cast_explain_palette(x$conf_level %||% 0.95)
 
   if (type == "distribution") {
-    df$cls <- factor(df$reliability_class, levels = names(pal$colors))
+    df$cls <- factor(df$boot_direction, levels = names(pal$colors))
     p <- ggplot2::ggplot(df, ggplot2::aes(
-      x = .data$delta_p, y = .data$unified_consistency, color = .data$cls
+      x = .data$delta_p, y = .data$boot_sign_agreement, color = .data$cls
     )) +
-      ggplot2::geom_hline(yintercept = x$threshold, linetype = "dashed", color = "#4B5563") +
       ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#4B5563") +
       ggplot2::geom_point(alpha = 0.65, size = 1.6) +
       ggplot2::facet_wrap(~term, scales = "free_x") +
-      ggplot2::scale_color_manual(values = pal$colors, labels = pal$labels, name = "Trend confidence", drop = FALSE) +
+      ggplot2::scale_color_manual(values = pal$colors, labels = pal$labels, name = "Bootstrap CI direction", drop = FALSE) +
       ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
       ggplot2::labs(
-        title = "Climate-driven suitability change vs. trend confidence",
+        title = "Climate-driven suitability shift vs. bootstrap sign agreement",
         x = "Climate-driven suitability change",
-        y = "Trend confidence"
+        y = "Bootstrap sign agreement"
       ) +
       ggplot2::theme_classic(base_size = 10) +
       ggplot2::theme(legend.position = "bottom")
@@ -978,55 +1110,67 @@ plot.cast_explanation <- function(x, type = c("distribution", "summary"), ...) {
 
   sm <- x$summary
   long <- rbind(
-    data.frame(term = sm$term, tier = "reliable_increase", share = sm$reliable_increase_share),
+    data.frame(term = sm$term, tier = "increase", share = sm$sig_increase_share),
     data.frame(term = sm$term, tier = "uncertain", share = sm$uncertain_share),
-    data.frame(term = sm$term, tier = "reliable_decrease", share = sm$reliable_decrease_share),
-    data.frame(term = sm$term, tier = "negligible_change", share = sm$negligible_share %||% 0)
+    data.frame(term = sm$term, tier = "decrease", share = sm$sig_decrease_share)
   )
   long$tier <- factor(long$tier, levels = names(pal$colors))
   ggplot2::ggplot(long, ggplot2::aes(x = .data$term, y = .data$share, fill = .data$tier)) +
     ggplot2::geom_col(width = 0.62, color = "#222222", linewidth = 0.3) +
-    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Trend confidence", drop = FALSE) +
+    ggplot2::scale_fill_manual(values = pal$colors, labels = pal$labels, name = "Bootstrap CI direction", drop = FALSE) +
     ggplot2::scale_y_continuous(limits = c(0, 1.02)) +
     ggplot2::labs(
-      title = "Site-level trend confidence breakdown",
+      title = "Site-level statistical direction breakdown",
       x = NULL, y = "Share of evaluated sites"
     ) +
     ggplot2::theme_classic(base_size = 10) +
     ggplot2::theme(legend.position = "bottom")
 }
 
-#' Plot the Three Core Counterfactual and Spatial Reliability Maps
+#' Plot Counterfactual Suitability and Uncertainty Raster Maps
 #'
-#' Renders a publication-ready three-panel map triptych (`env_change`,
-#' `suitability_change`, and `reliability_class`) from a
-#' [cast_explain_raster()] object, with optional China boundaries and South China
-#' Sea nine-dash-line inset.
+#' Renders publication-ready panels (`suitability_change`, `boot_direction`,
+#' `model_sign_agreement`, `suitability_current`, `suitability_future`, `boot_se`,
+#' `model_sd`) from a [cast_explain_raster()] object.
 #'
 #' @param x A `cast_explanation_raster` object.
-#' @param type One of `"triptych"`, `"env_change"`, `"suitability"`, or
-#'   `"reliability"`. Default `"triptych"`.
+#' @param type One of `"triptych"` (three-panel summary of `suitability_change`,
+#'   `boot_direction`, and `model_sign_agreement`), `"suitability"`, `"current"`,
+#'   `"future"`, `"direction"`, `"agreement"`, or `"uncertainty"`. Default `"triptych"`.
 #' @param basemap Geographic basemap: `"none"`, `"world"`, or `"china"`.
 #'   Default `"none"`.
 #' @param display_resolution Target display resolution in degrees for WGS84
 #'   reprojection when rendering `triptych` or `china` basemaps. Default `0.06`.
+#' @param mask_unsuitable Logical. When `TRUE` and `x$suitability_threshold`
+#'   is available, hides cells where both current and future suitability stay
+#'   below the threshold. Default `FALSE`.
 #' @param title Optional super-title passed to `patchwork::plot_annotation()`.
 #' @param ... Unused additional arguments.
 #' @return A `ggplot2` or `patchwork` plot object.
 #' @export
 plot.cast_explanation_raster <- function(x,
-                                         type = c("triptych", "env_change", "suitability", "reliability"),
+                                         type = c("triptych", "suitability", "current",
+                                                  "future", "direction", "agreement", "uncertainty"),
                                          basemap = c("none", "world", "china"),
                                          display_resolution = 0.06,
+                                         mask_unsuitable = FALSE,
                                          title = NULL,
                                          ...) {
   check_suggested("ggplot2", "for plotting cast_explanation_raster objects")
   check_suggested("terra", "for reading raster layers in plot.cast_explanation_raster()")
   type <- match.arg(type)
   basemap <- match.arg(basemap)
-  if (type == "triptych") check_suggested("patchwork", "for triptych map assembly")
+  if (type %in% c("triptych", "uncertainty")) {
+    check_suggested("patchwork", "for multi-panel map assembly")
+  }
 
   r <- x$raster
+  if (isTRUE(mask_unsuitable) && !is.null(x$suitability_threshold) && is.finite(x$suitability_threshold)) {
+    thr <- x$suitability_threshold
+    active <- (r[["suitability_current"]] >= thr) | (r[["suitability_future"]] >= thr)
+    r <- terra::mask(r, active, maskvalues = 0, updatevalue = NA)
+  }
+
   if (isTRUE(terra::is.lonlat(r))) {
     agg_fact <- max(1L, as.integer(round(display_resolution / terra::res(r)[1L])))
     r_base <- if (agg_fact > 1L) terra::aggregate(r[[1L]], fact = agg_fact, fun = "mean", na.rm = TRUE) else r[[1L]]
@@ -1048,47 +1192,34 @@ plot.cast_explanation_raster <- function(x,
     df
   }
 
-  build_env <- function() {
-    df <- to_df("env_change", "average")
+  build_suit_level <- function(layer_name, ttl) {
+    df <- to_df(layer_name, "average")
     sc_fn <- function(guide) {
-      ggplot2::scale_fill_viridis_c(
-        option = "inferno", na.value = NA, name = x$env_change_var,
-        guide = if (identical(guide, "none")) "none" else "colourbar"
-      )
+      .cast_suitability_scale("fill", name = "Suitability", guide = if (identical(guide, "none")) "none" else "colourbar")
     }
-    .cast_map_surface(
-      df, "val", sc_fn,
-      title = paste0("Environmental change (", x$env_change_var, ")"),
-      legend_name = x$env_change_var,
-      cell_size = res_xy, basemap = basemap, raster = TRUE
-    )
+    .cast_map_surface(df, "val", sc_fn, title = ttl, cell_size = res_xy, basemap = basemap, raster = TRUE)
   }
 
-  build_suit <- function() {
+  build_suit_change <- function() {
     df <- to_df("suitability_change", "average")
     bnd <- max(0.05, unname(stats::quantile(abs(df$val), 0.99, na.rm = TRUE)))
     sc_fn <- function(guide) {
       ggplot2::scale_fill_gradient2(
         low = "#2166AC", mid = "#F7F7F7", high = "#B2182B", midpoint = 0,
-        limits = c(-bnd, bnd), oob = scales::squish, na.value = NA, name = "Delta S",
+        limits = c(-bnd, bnd), oob = scales::squish, na.value = NA, name = "Delta p",
         guide = if (identical(guide, "none")) "none" else "colourbar"
       )
     }
-    .cast_map_surface(
-      df, "val", sc_fn,
-      title = "Climate-driven suitability change",
-      legend_name = "Suitability change",
-      cell_size = res_xy, basemap = basemap, raster = TRUE
-    )
+    .cast_map_surface(df, "val", sc_fn, title = "Climate-driven Delta suitability",
+                      cell_size = res_xy, basemap = basemap, raster = TRUE)
   }
 
-  build_rel <- function() {
-    df <- to_df("reliability_class", "near")
-    pal <- .cast_explain_palette("#94A3B8")
+  build_dir <- function() {
+    df <- to_df("boot_direction", "near")
+    pal <- .cast_explain_palette(x$conf_level %||% 0.95)
     df$val_chr <- factor(
-      ifelse(df$val > 1.5, "negligible_change",
-             ifelse(df$val > 0.5, "reliable_increase",
-                    ifelse(df$val < -0.5, "reliable_decrease", "uncertain"))),
+      ifelse(df$val > 0.5, "increase",
+             ifelse(df$val < -0.5, "decrease", "uncertain")),
       levels = names(pal$colors)
     )
     sc_fn <- function(guide) {
@@ -1098,19 +1229,50 @@ plot.cast_explanation_raster <- function(x,
         guide = if (identical(guide, "none")) "none" else "legend"
       )
     }
-    .cast_map_surface(
-      df, "val_chr", sc_fn,
-      title = sprintf("Trend confidence (>=%.0f%%)", x$threshold * 100),
-      legend_name = NULL,
-      cell_size = res_xy, basemap = basemap, raster = TRUE
-    )
+    .cast_map_surface(df, "val_chr", sc_fn,
+                      title = sprintf("Bootstrap CI direction (%.0f%%)", (x$conf_level %||% 0.95) * 100),
+                      cell_size = res_xy, basemap = basemap, raster = TRUE)
   }
 
-  if (type == "env_change") return(build_env())
-  if (type == "suitability") return(build_suit())
-  if (type == "reliability") return(build_rel())
+  build_agreement <- function() {
+    df <- to_df("model_sign_agreement", "average")
+    sc_fn <- function(guide) {
+      ggplot2::scale_fill_viridis_c(
+        option = "viridis", limits = c(0, 1), na.value = NA, name = "Agree",
+        guide = if (identical(guide, "none")) "none" else "colourbar"
+      )
+    }
+    .cast_map_surface(df, "val", sc_fn, title = "Cross-model agreement",
+                      cell_size = res_xy, basemap = basemap, raster = TRUE)
+  }
 
-  out <- patchwork::wrap_plots(build_env(), build_suit(), build_rel(), ncol = 3L)
+  build_sd <- function(layer_name, ttl, leg) {
+    df <- to_df(layer_name, "average")
+    sc_fn <- function(guide) {
+      ggplot2::scale_fill_viridis_c(
+        option = "magma", na.value = NA, name = leg,
+        guide = if (identical(guide, "none")) "none" else "colourbar"
+      )
+    }
+    .cast_map_surface(df, "val", sc_fn, title = ttl, cell_size = res_xy, basemap = basemap, raster = TRUE)
+  }
+
+  if (type == "suitability") return(build_suit_change())
+  if (type == "current") return(build_suit_level("suitability_current", "Current suitability"))
+  if (type == "future") return(build_suit_level("suitability_future", "Future suitability"))
+  if (type == "direction") return(build_dir())
+  if (type == "agreement") return(build_agreement())
+  if (type == "uncertainty") {
+    out <- patchwork::wrap_plots(
+      build_sd("boot_se", "Bootstrap SE", "SE"),
+      build_sd("model_sd", "Cross-model SD", "SD"),
+      ncol = 2L
+    )
+    if (!is.null(title)) out <- out + patchwork::plot_annotation(title = title)
+    return(out)
+  }
+
+  out <- patchwork::wrap_plots(build_suit_change(), build_dir(), build_agreement(), ncol = 3L)
   if (!is.null(title)) {
     out <- out + patchwork::plot_annotation(title = title)
   }

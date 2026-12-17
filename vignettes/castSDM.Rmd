@@ -1,8 +1,8 @@
 ---
-title: "Counterfactual Environmental Explanation and Spatial Reliability with castSDM"
+title: "Counterfactual Climate Attribution and Statistical Uncertainty with castSDM"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Counterfactual Environmental Explanation and Spatial Reliability with castSDM}
+  %\VignetteIndexEntry{Counterfactual Climate Attribution and Statistical Uncertainty with castSDM}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -19,15 +19,15 @@ knitr::opts_chunk$set(
 )
 ```
 
-`castSDM` pairs a leak-free, four-stage species distribution modeling (SDM)
-backbone (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level counterfactual climate
-attribution** (`cast_explain()`, `cast_explain_raster()`) via continuous smooth G-computation
-(`GAM + MaxEnt + GLM`) and **training-only smooth-peer consensus uncertainty zoning**
-(20 spatial-block resamples weighted `0.70` paired with smooth peer voting weighted `0.30`). Rather than replacing
-standard SDM screening, cross-validation, and scenario projection, `castSDM`
-sits cleanly downstream to isolate single- and joint-driver suitability shifts
-under each site's observed non-climate habitat and flag zones where response
-directions remain consistent across spatial-block resamples and peer algorithms.
+`castSDM` pairs a leak-free spatial species distribution modeling (SDM)
+backbone (`RF`, `MaxEnt`, `GAM`, `GLM`, `GBM`) with **site-level counterfactual
+climate attribution** (`cast_explain()`, `cast_explain_raster()`) using a
+continuous smooth ensemble (`GAM + MaxEnt + GLM`), **spatial-block bootstrap
+confidence intervals**, and separate **cross-algorithm structural uncertainty**
+(`model_sd`, `model_sign_agreement`). Rather than replacing standard SDM
+screening, cross-validation, or accessible-area definition (`cast_study_area()`),
+`castSDM` uses the exact same fitted model to decompose climate-driven
+suitability changes under fixed local habitat conditions.
 
 ## 1. Load the bundled real-data example
 
@@ -50,8 +50,8 @@ future_r  <- rast(file.path(ext_dir, "future.tif"))
 ## 2. Standard leak-free screening, model fitting, and evaluation
 
 Screen predictors exclusively on `train_df` with collinearity pruning and BIC
-selection, fit pure-environment `GAM`, `MaxEnt`, and `RF` models, and evaluate
-on the held-out spatial partition:
+selection, fit five SDM algorithms (`GAM`, `MaxEnt`, `RF`, `GLM`, `GBM`), and
+evaluate on the held-out spatial partition:
 
 ```{r fit-eval}
 screen <- cast_select(
@@ -66,7 +66,6 @@ screen$selected
 fit <- cast_fit(
   train_df,
   screen = screen,
-  models = c("gam", "maxent", "rf", "glm", "gbm"),
   rf_ntree = 200L,
   maxent_classes = "lq",
   gam_backend = ex$fit_settings$gam_backend,
@@ -78,12 +77,12 @@ ev <- cast_evaluate(fit, test_df, threshold_method = "max_tss")
 ev$metrics[, c("model", "auc_mean", "tss_mean", "tss_threshold")]
 ```
 
-## 3. Site-level counterfactual climate attribution and consensus (`cast_explain()`)
+## 3. Site-level counterfactual climate attribution (`cast_explain()`)
 
-Intervene on one or more dynamic climate predictors (`vars`) while holding all
-non-target local site covariates fixed at their observed values, then measure
-model consensus across spatial-block-stratified repeated refits (`n_boot`) and
-peer SDM engines:
+Intervene on dynamic climate predictors (`vars`) while holding local
+non-climate covariates fixed, and quantify bootstrap confidence intervals
+(`ci_lower`, `ci_upper`, `boot_se`, `boot_direction`) alongside cross-engine
+structural agreement (`model_sd`, `model_sign_agreement`):
 
 ```{r explain-sites, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE), fig.width = 6.5, fig.height = 3.8}
 keep <- seq_len(min(150L, nrow(test_df)))
@@ -98,11 +97,11 @@ ex_pt <- cast_explain(
   vars = clim_vars,
   data = train_df,
   model = "smooth",
-  peer_models = c("maxent", "glm"),
   folds = fold_tr,
   mode = "both",
   n_boot = 6L,
-  threshold = 0.80,
+  conf_level = 0.95,
+  ci_method = "quantile",
   seed = 42L,
   verbose = FALSE
 )
@@ -110,14 +109,14 @@ summary(ex_pt)
 plot(ex_pt, type = "distribution")
 ```
 
-## 4. Streaming attribution and consensus reliability raster maps (`cast_explain_raster()`)
+## 4. Unified prediction, attribution, and uncertainty rasters (`cast_explain_raster()`)
 
-Stream block-by-block across aligned `SpatRaster` stacks to produce environmental
-change, climate-driven suitability change, continuous confidence scores, and
-four-category trend-confidence zones (`"reliable_increase"`, `"uncertain"`,
-`"reliable_decrease"`, `"negligible_change"` for `|delta_p| < min_change`):
+Stream block-by-block across aligned `SpatRaster` stacks using the exact same
+model for current suitability, future suitability, climate-driven change,
+bootstrap confidence direction, and cross-model structural agreement:
 
 ```{r explain-raster, eval = has_deps && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("patchwork", quietly = TRUE), fig.width = 7.2, fig.height = 3.0}
+thr <- ev$metrics$tss_threshold[ev$metrics$model == "gam"]
 r_ex <- cast_explain_raster(
   fit,
   current_raster = current_r[[fit$env_vars]],
@@ -125,10 +124,11 @@ r_ex <- cast_explain_raster(
   vars = clim_vars,
   data = train_df,
   model = "smooth",
-  peer_models = c("maxent", "glm"),
   folds = fold_tr,
   n_boot = 6L,
-  threshold = 0.80,
+  conf_level = 0.95,
+  ci_method = "quantile",
+  suitability_threshold = thr,
   seed = 42L,
   verbose = FALSE
 )
@@ -136,9 +136,8 @@ print(r_ex)
 plot(r_ex, type = "triptych", basemap = "none", display_resolution = 0.25)
 ```
 
-## 5. End-to-end protocols, figure export, and Shiny explorer
+## 5. End-to-end spatial CV and ODMAP workflows
 
-Use `cast_run()` with `cast_protocol()` for automated spatial cross-validation
-and multi-scenario runs, `cast_figures()` to export standardized publication
-panels (including `explanation` and `explanation_raster`), or `cast_app()` to
-launch the interactive browser explorer.
+Use `cast_run()` with `cast_protocol()` and `cast_report_odmap()` to run
+reproducible spatial cross-validation, hold-out evaluation, and full-data
+refits with content-verified caching.
