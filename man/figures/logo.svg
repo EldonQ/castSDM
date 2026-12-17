@@ -1,55 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 276" width="240" height="276" role="img" aria-label="castSDM hex logo">
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="692" viewBox="0 0 600 692"
+     role="img" aria-labelledby="title description">
+  <title id="title">castSDM</title>
+  <desc id="description">A swift in flight above overlapping habitat contours and a golden sun.</desc>
   <defs>
-    <linearGradient id="hexBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#F1F5F9"/>
-    </linearGradient>
-    <linearGradient id="shiftGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0F4D92"/>
-      <stop offset="100%" stop-color="#2A9D8F"/>
-    </linearGradient>
-    <clipPath id="innerHex">
-      <polygon points="120,22 220.4,80 220.4,196 120,254 19.6,196 19.6,80"/>
+    <clipPath id="field">
+      <path d="M300 25 578 185.5V506.5L300 667 22 506.5V185.5Z"/>
     </clipPath>
   </defs>
-
-  <!-- Outer Hex Border & Subtle Card Fill (clean on both light and dark GitHub themes) -->
-  <polygon points="120,10 230.8,74 230.8,202 120,266 9.2,202 9.2,74"
-           fill="url(#hexBg)" stroke="#0F2942" stroke-width="8" stroke-linejoin="round"/>
-  <polygon points="120,22 220.4,80 220.4,196 120,254 19.6,196 19.6,80"
-           fill="none" stroke="#CBD5E1" stroke-width="1.5" stroke-linejoin="round"/>
-
-  <!-- Subtle Ecological Niche Contour Arcs -->
-  <g clip-path="url(#innerHex)" fill="none" stroke="#CBD5E1" stroke-width="2.2" stroke-linecap="round">
-    <path d="M 28 118 Q 112 52 212 96"/>
-    <path d="M 30 144 Q 118 82 210 124" opacity="0.65"/>
+  <path fill="#092E3B" d="M300 1 599 173.5V518.5L300 691 1 518.5V173.5Z"/>
+  <g clip-path="url(#field)">
+    <path fill="#105261" d="M0 0H600V420H0Z"/>
+    <circle cx="417" cy="217" r="89" fill="#FFB845"/>
+    <!-- Overlapping climate envelopes -->
+    <path fill="#45BBA2" d="M0 289C117 255 174 375 307 328C403 294 463 226 600 253V426H0Z"/>
+    <path fill="#137F7F" d="M0 315C102 282 162 394 308 350C443 314 484 255 600 284V422H0Z"/>
+    <path fill="#0C616B" d="M0 343C122 310 200 413 342 365S498 290 600 316V445H0Z"/>
+    <path fill="#092E3B" d="M0 359C121 318 190 404 324 386C428 372 505 316 600 342V700H0Z"/>
+    <!-- Swift -->
+    <path fill="#84DAD0" d="M268 256Q316 152 383 106Q350 165 348 230Z"/>
+    <path fill="#FFFDF3" d="M70 218Q134 255 202 242C237 192 225 146 188 121
+      C265 146 307 181 319 223C352 216 375 194 405 194
+      C425 194 434 201 446 211L490 219 445 231
+      C388 245 377 285 317 298Q263 309 197 284L88 330 158 267Z"/>
+    <path fill="#B2EDE1" d="M188 121C246 158 268 205 240 250L192 267L202 242C237 192 225 146 188 121Z"/>
+    <path fill="#092E3B" d="M434 218L446 211 490 219 445 231Z"/>
+    <circle cx="413" cy="211" r="6" fill="#092E3B"/>
+    <g fill="none" stroke-width="6" stroke="#137F7F">
+      <path d="M80 566C181 583 266 572 354 550S498 530 540 539"/>
+      <path d="M120 593C226 607 290 584 368 568S463 554 518 558"/>
+      <path d="M159 618C245 634 313 597 390 589L493 578"/>
+      <path d="M232 644C291 646 341 617 431 610"/>
+    </g>
   </g>
-
-  <!-- Held-Fixed Local Covariates Reference Axis -->
-  <line x1="74" y1="148" x2="156" y2="148"
-        stroke="#94A3B8" stroke-width="2.4" stroke-dasharray="4.5 4.5" stroke-linecap="round"/>
-  <circle cx="160" cy="148" r="4" fill="#94A3B8"/>
-
-  <!-- G-Computation Counterfactual Shift Trajectory -->
-  <path d="M 74 148 C 98 118, 122 98, 152 86"
-        fill="none" stroke="url(#shiftGrad)" stroke-width="6" stroke-linecap="round"/>
-
-  <!-- Baseline Node -->
-  <circle cx="74" cy="148" r="9.5" fill="#FFFFFF" stroke="#0F2942" stroke-width="3.6"/>
-
-  <!-- Verified Counterfactual & Consistency Node -->
-  <circle cx="160" cy="83" r="18" fill="#2A9D8F" fill-opacity="0.16"/>
-  <circle cx="160" cy="83" r="10.5" fill="#2A9D8F" stroke="#0F2942" stroke-width="2.6"/>
-  <path d="M 155.2 83.2 L 158.6 86.6 L 165.4 79.4"
-        fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-
-  <!-- Minimal Divider -->
-  <line x1="56" y1="176" x2="184" y2="176" stroke="#CBD5E1" stroke-width="1.4" stroke-linecap="round"/>
-
-  <!-- Wordmark -->
-  <text x="120" y="212" text-anchor="middle"
-        font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
-        font-size="33" letter-spacing="0.4">
-    <tspan font-weight="500" fill="#0F2942">cast</tspan><tspan font-weight="800" fill="#0F4D92">SDM</tspan>
-  </text>
+  <path fill="none" stroke="#BAF1DB" stroke-width="4.5" d="M300 25 578 185.5V506.5L300 667 22 506.5V185.5Z"/>
+  <!-- Hand-lettered paths keep the package name independent of installed fonts. -->
+  <g fill="none" stroke="#FFFDF3" stroke-width="12" stroke-linejoin="round">
+    <path d="M116 449C103 430 66 434 66 467S103 504 116 485"/>
+    <path d="M184 436V498M184 467C184 427 132 427 132 467S184 507 184 467Z"/>
+    <path d="M247 445C234 432 204 434 204 451C204 471 247 461 247 481C247 501 214 501 201 487"/>
+    <path d="M270 419V479Q270 502 296 494M257 440H296"/>
+  </g>
+  <g fill="none" stroke="#7EE3C2" stroke-width="16">
+    <path d="M366 430C357 408 313 409 313 434C313 460 366 449 366 477C366 501 322 504 310 481"/>
+    <path d="M389 419V491H405C459 491 459 419 405 419Z"/>
+    <path d="M468 499V419H471L501 470 531 419H534V499"/>
+  </g>
 </svg>
